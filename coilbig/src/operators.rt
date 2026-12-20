@@ -45,7 +45,7 @@ impl<'a, 'b> Mul<&'b BigUint> for &'a BigUint {
 impl<'a, 'b> Div<&'b BigUint> for &'a BigUint {
     type Output = BigUint;
 
-    ghost gives = { λ a b result. result ≡ a.now / b.now };
+    ghost gives = { λ a b result. (¬ (b.now ≡ 0)) × (result ≡ a.now / b.now) };
 
     fn div(self, other: &'b BigUint) -> BigUint
         panics_only_if { other.now ≡ 0 }
@@ -57,7 +57,7 @@ impl<'a, 'b> Div<&'b BigUint> for &'a BigUint {
 impl<'a, 'b> Rem<&'b BigUint> for &'a BigUint {
     type Output = BigUint;
 
-    ghost gives = { λ a b result. result ≡ a.now % b.now };
+    ghost gives = { λ a b result. (¬ (b.now ≡ 0)) × (result ≡ a.now % b.now) };
 
     fn rem(self, other: &'b BigUint) -> BigUint
         panics_only_if { other.now ≡ 0 }
@@ -107,7 +107,7 @@ impl<'a, 'b> Mul<&'b BigInt> for &'a BigInt {
 impl<'a, 'b> Div<&'b BigInt> for &'a BigInt {
     type Output = BigInt;
 
-    ghost gives = { λ a b result. result ≡ a.now /ℤ b.now };
+    ghost gives = { λ a b result. (¬ (b.now ≡ pos 0)) × (result ≡ a.now /ℤ b.now) };
 
     fn div(self, other: &'b BigInt) -> BigInt
         panics_only_if { other.now ≡ pos 0 }
@@ -119,7 +119,7 @@ impl<'a, 'b> Div<&'b BigInt> for &'a BigInt {
 impl<'a, 'b> Rem<&'b BigInt> for &'a BigInt {
     type Output = BigInt;
 
-    ghost gives = { λ a b result. result ≡ a.now %ℤ b.now };
+    ghost gives = { λ a b result. (¬ (b.now ≡ pos 0)) × (result ≡ a.now %ℤ b.now) };
 
     fn rem(self, other: &'b BigInt) -> BigInt
         panics_only_if { other.now ≡ pos 0 }

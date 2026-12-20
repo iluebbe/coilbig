@@ -2,7 +2,7 @@
 """Tests the logic as ordinary Rust, with the contracts taken out. That needs rustc, and not Rattle.
 
 It runs the unit tests, and then compares the program as tests/differential.py does, which also gets any further
-arguments. With --bugs it plants each bug of tests/bugs.py too, and requires that this comparison finds it.
+arguments. With --bugs it plants each of the BUGS of tests/bugs.py too, and requires that this comparison finds it.
 """
 
 import argparse

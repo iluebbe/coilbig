@@ -55,7 +55,12 @@ integer-impl-BigInt-div_rem-returns-clause-some known quotient rest is =
     let left : it.1 ≡ x % y = rest-is x it.0 y it.1 parts.0 parts.1 in
     let quotient-is : quotient ≡ known.new.result = grind only is in
     let rest-same : rest ≡ known.new-2.result = grind only is in
-    (quotient-is
+    let nonzero : ¬ (known.args.divisor.now ≡ pos 0) = λ is-zero.
+      let none : y ≡ 0 =
+        sym (size-of b y) ∙ ap magnitude (sym known.fields_of-divisor.is ∙ is-zero) in
+      omega only (none, parts.1) in
+    (nonzero,
+      quotient-is
         ∙ known.new.ensures.value
         ∙ ap (signed (not (beq a b))) (sym count)
         ∙ sym (quotient-of a b x y)

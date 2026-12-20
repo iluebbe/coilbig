@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plants each bug of bugs.py in the source, and fails unless the proofs refuse it.
+"""Plants each bug of bugs.py in the source, also those that no test looks for, and fails unless the proofs refuse it.
 
 Run it from a copy that has a user.bazelrc, since it changes the files in place. It puts them back after each bug.
 """
@@ -8,7 +8,7 @@ import pathlib
 import subprocess
 import sys
 
-from bugs import BUGS
+from bugs import BUGS, ONLY_PROOFS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "coilbig/src"
@@ -36,7 +36,8 @@ def main():
         sys.exit(f"the proofs fail even without a bug\n{output}")
 
     missed = []
-    for name, old, new in BUGS:
+    bugs = BUGS + ONLY_PROOFS
+    for name, old, new in bugs:
         path = SOURCE / name
         source = path.read_bytes()
         if source.count(old.encode()) != 1:
@@ -53,8 +54,8 @@ def main():
         print(f"{'MISSED ' if passed else 'refused'} {name}: {old.strip()} -> {new.strip()}", flush=True)
 
     if missed:
-        sys.exit(f"the proofs let {len(missed)} of {len(BUGS)} bugs through")
-    print(f"the proofs refuse all {len(BUGS)} bugs")
+        sys.exit(f"the proofs let {len(missed)} of {len(bugs)} bugs through")
+    print(f"the proofs refuse all {len(bugs)} bugs")
 
 
 if __name__ == "__main__":

@@ -18,8 +18,8 @@ In the contracts a `BigUint` is a natural number and a `BigInt` is an integer. S
 | Function | Promises |
 |---|---|
 | `&a + &b`, `&a - &b`, `&a * &b`, `&a / &b`, `&a % &b` | Give the exact result. `/` rounds toward 0, as in Rust. The only panics are for a divisor of 0, and for a `BigUint` below 0 |
-| `plus`, `minus`, `times`, `checked_sub`, `div_rem` | Give the same without panics, and `None` only in those cases |
-| `pow`, `mod_pow` | Give `a ^ n` and `a ^ n % m`. `mod_pow` is `None` only for the modulus 0 |
+| `plus`, `minus`, `times`, `checked_sub`, `div_rem` | Give the same without panics, and `None` exactly in those cases |
+| `pow`, `mod_pow` | Give `a ^ n` and `a ^ n % m`. `mod_pow` is `None` exactly for the modulus 0 |
 | `gcd` | Gives the greatest common divisor |
 | `shifted_up`, `shifted_down` | Give `a * 2 ^ n` and `a / 2 ^ n`, rounded down |
 | `parse`, `to_text`, `{}` | `parse` gives a number exactly if the text is one, with an optional sign. `to_text` gives its decimal text without zeros in front |

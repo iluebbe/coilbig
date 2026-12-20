@@ -28,7 +28,10 @@ impl BigUint {
     ///
     /// How long this takes depends on the numbers, so don't use it with secrets.
     pub fn mod_pow(&self, exponent: &BigUint, modulus: &BigUint) -> Option<BigUint>
-        ensures some { (rest : ℕ) → result ≡ Some rest → rest ≡ self.now ^ exponent.now % modulus.now }
+        ensures some {
+            (rest : ℕ) → result ≡ Some rest
+              → (¬ (modulus.now ≡ 0)) × (rest ≡ self.now ^ exponent.now % modulus.now)
+        }
         ensures none { result ≡ None → modulus.now ≡ 0 }
     {
         let (_, mut product) = BigUint::from_u64(1).div_rem(modulus)?;

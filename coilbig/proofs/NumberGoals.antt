@@ -342,10 +342,11 @@ power-impl-BigUint-mod_pow-returns-clause-some known rest is =
     let same : product * square ^ known.loop-left.left ≡ product =
       ap (λ it. product * square ^ it) nothing ∙ omega in
     let rest-product : rest ≡ product = grind only is in
-    rest-product
-    ∙ sym (mod-eq_of_lt known.loop-left.invariant.0)
-    ∙ ap (λ it. it % modulus) (sym same)
-    ∙ known.loop-left.invariant.1
+    (omega only known.loop-left.invariant.0,
+      rest-product
+        ∙ sym (mod-eq_of_lt known.loop-left.invariant.0)
+        ∙ ap (λ it. it % modulus) (sym same)
+        ∙ known.loop-left.invariant.1)
 
 pub power-impl-BigUint-gcd-loop-a-preserved : power-impl-BigUint-gcd-loop-a-preserved-goal {𝓁}
 power-impl-BigUint-gcd-loop-a-preserved known =

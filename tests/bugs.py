@@ -1,5 +1,6 @@
-"""Bugs that the tests and the proofs have to find: a file, what it has once, and what to put there."""
+"""Bugs to plant: a file, what it has once, and what to put there."""
 
+# The tests have to find these, and the proofs have to refuse them.
 BUGS = [
     ("limbs.rt", "if index < limbs.len() { limbs[index] }", "if index <= limbs.len() { limbs[index] }"),
     ("limbs.rt", "limbs[limbs.len() - 1] == 0", "limbs[limbs.len() - 1] == 1"),
@@ -23,6 +24,13 @@ BUGS = [
     ("natural.rt", "if digits.is_empty()", "if digits.len() == 1"),
     ("power.rt", "if left % 2 == 1", "if left % 2 == 0"),
     ("power.rt", "if bit {", "if !bit {"),
+    (
+        "power.rt",
+        "        let (_, mut product) = BigUint::from_u64(1).div_rem(modulus)?;\n",
+        "        if modulus.is_zero() && exponent.is_zero() {\n"
+        "            return Some(BigUint::from_u64(1));\n        }\n"
+        "        let (_, mut product) = BigUint::from_u64(1).div_rem(modulus)?;\n",
+    ),
     ("power.rt", "let mut b = other.clone();", "let mut b = self.clone();"),
     ("text.rt", "byte > b'9'", "byte > b':'"),
     ("text.rt", "limbs = scale(&limbs, weight, chunk);", "limbs = scale(&limbs, weight, 0);"),
@@ -34,7 +42,42 @@ BUGS = [
     ("integer.rt", "is_negative: is_negative && !size.is_zero()", "is_negative"),
     ("integer.rt", "!other.is_negative, &other.size", "other.is_negative, &other.size"),
     ("integer.rt", "BigInt::new(self.is_negative, rest),", "BigInt::new(divisor.is_negative, rest),"),
+    (
+        "integer.rt",
+        "        let (quotient, rest) = self.size.div_rem(&divisor.size)?;\n",
+        "        if divisor.size.is_zero() {\n            return Some((BigInt::zero(), self.clone()));\n        }\n"
+        "        let (quotient, rest) = self.size.div_rem(&divisor.size)?;\n",
+    ),
     ("integer.rt", "self.is_negative && exponent % 2 == 1", "self.is_negative"),
     ("integer.rt", "(true, true) => other.size.cmp(&self.size)", "(true, true) => self.size.cmp(&other.size)"),
     ("integer.rt", "        text.push('-');\n", ""),
+]
+
+# The proofs have to refuse these too. The tests don't look for them, since they show only where the right program
+# panics, and that would end the comparison.
+ONLY_PROOFS = [
+    (
+        "operators.rt",
+        "fn div(self, other: &'b BigUint) -> BigUint\n        panics_only_if { other.now ≡ 0 }\n    {\n",
+        "fn div(self, other: &'b BigUint) -> BigUint\n        panics_only_if { other.now ≡ 0 }\n    {\n"
+        "        if other.is_zero() {\n            return BigUint::zero();\n        }\n",
+    ),
+    (
+        "operators.rt",
+        "fn div(self, other: &'b BigInt) -> BigInt\n        panics_only_if { other.now ≡ pos 0 }\n    {\n",
+        "fn div(self, other: &'b BigInt) -> BigInt\n        panics_only_if { other.now ≡ pos 0 }\n    {\n"
+        "        if other.magnitude().is_zero() {\n            return BigInt::zero();\n        }\n",
+    ),
+    (
+        "operators.rt",
+        "fn rem(self, other: &'b BigUint) -> BigUint\n        panics_only_if { other.now ≡ 0 }\n    {\n",
+        "fn rem(self, other: &'b BigUint) -> BigUint\n        panics_only_if { other.now ≡ 0 }\n    {\n"
+        "        if other.is_zero() {\n            return self.clone();\n        }\n",
+    ),
+    (
+        "operators.rt",
+        "fn rem(self, other: &'b BigInt) -> BigInt\n        panics_only_if { other.now ≡ pos 0 }\n    {\n",
+        "fn rem(self, other: &'b BigInt) -> BigInt\n        panics_only_if { other.now ≡ pos 0 }\n    {\n"
+        "        if other.magnitude().is_zero() {\n            return self.clone();\n        }\n",
+    ),
 ]

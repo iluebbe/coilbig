@@ -123,7 +123,7 @@ impl BigInt {
     pub fn div_rem(&self, divisor: &BigInt) -> Option<(BigInt, BigInt)>
         ensures some {
             (quotient rest : ℤ) → result ≡ Some (quotient, rest)
-              → (quotient ≡ self.now /ℤ divisor.now) × (rest ≡ self.now %ℤ divisor.now)
+              → (¬ (divisor.now ≡ pos 0)) × (quotient ≡ self.now /ℤ divisor.now) × (rest ≡ self.now %ℤ divisor.now)
         }
         ensures none { result ≡ None → divisor.now ≡ pos 0 }
     {
