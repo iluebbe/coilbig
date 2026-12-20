@@ -1,0 +1,19 @@
+-- Numbers as decimal text.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from Rattle.core.specs.Numbers.Decimal use IsSigned, ReadsAs, digit, minus
+from RattleIntegers.Integer use pos, ℤ, ◌+ℤ◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The number of these digits, the lowest first.
+abbrev pub of_digits : List ℕ → ℕ
+of_digits [] = 0
+of_digits (byte ∷ rest) = (byte - digit 0) + 10 * of_digits rest
+
+-- A `-` goes before a number, and a `+` may.
+abbrev pub ReadsAsInteger : List ℕ → ℤ → Type 0
+ReadsAsInteger text value =
+    (size : ℕ) × ((ReadsAs text size × (value ≡ pos size))
+      ⊎ (IsSigned minus text size × (value +ℤ pos size ≡ pos 0)))

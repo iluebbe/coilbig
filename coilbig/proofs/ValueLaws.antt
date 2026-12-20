@@ -1,0 +1,140 @@
+-- How the value of limbs changes as they are read, changed and put together.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.specs.Limbs use IsTrimmed, value, weight
+from native.List use drop, get_elem?, get_or, length, replicate, set, take
+from native.Nat use mul-le-mul_left
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub some-weight : (n : ℕ) → 0 < weight n
+some-weight zero = omega
+some-weight (suc n) = omega only (some-weight n)
+
+pub weight-more : (m n : ℕ) → weight (m + n) ≡ weight m * weight n
+weight-more zero n = let same : zero + n ≡ n = omega in ap weight same ∙ omega
+weight-more (suc m) n =
+    let same : suc m + n ≡ suc (m + n) = omega in ap weight same ∙ omega only (weight-more m n)
+
+pub value-append : (a b : List ℕ) → value (a ++ b) ≡ value a + weight (length a) * value b
+value-append [] b = omega
+value-append (limb ∷ a) b = omega only (value-append a b)
+
+pub value-push :
+    (a : List ℕ) (limb : ℕ) → value (a ++ [ limb ]) ≡ value a + weight (length a) * limb
+value-push a limb = omega only (value-append a [ limb ])
+
+pub value-take-next : (limbs : List ℕ) (i : ℕ)
+    → value (take (suc i) limbs) ≡ value (take i limbs) + weight i * get_or limbs i 0
+value-take-next [] zero = omega
+value-take-next [] (suc i) = omega
+value-take-next (limb ∷ limbs) zero = omega
+value-take-next (limb ∷ limbs) (suc i) = omega only (value-take-next limbs i)
+
+pub value-drop-next : (limbs : List ℕ) (i : ℕ)
+    → value (drop i limbs) ≡ get_or limbs i 0 + 2 ^ 64 * value (drop (suc i) limbs)
+value-drop-next [] zero = omega
+value-drop-next [] (suc i) = omega
+value-drop-next (limb ∷ limbs) zero = refl
+value-drop-next (limb ∷ limbs) (suc i) = value-drop-next limbs i
+
+pub value-split :
+    (limbs : List ℕ) (i : ℕ) → value limbs ≡ value (take i limbs) + weight i * value (drop i limbs)
+value-split limbs zero = omega
+value-split [] (suc i) = omega
+value-split (limb ∷ limbs) (suc i) = omega only (value-split limbs i)
+
+pub value-set : (limbs : List ℕ) (i limb : ℕ)
+    → i < length limbs
+    → value (set limbs i limb) + weight i * get_or limbs i 0 ≡ value limbs + weight i * limb
+value-set [] i limb less = absurd omega
+value-set (first ∷ limbs) zero limb less = omega
+value-set (first ∷ limbs) (suc i) limb less = omega only (value-set limbs i limb (omega only less))
+
+pub value-zeros : (n : ℕ) → value (replicate n 0) ≡ 0
+unfolding replicate
+value-zeros zero = refl
+value-zeros (suc n) = omega only (value-zeros n)
+
+-- ---- How large a value is
+
+abbrev pub AreLimbs : List ℕ → Type 0
+AreLimbs limbs = (i : ℕ) → get_or limbs i 0 < 2 ^ 64
+
+pub value-take-small : (limbs : List ℕ) (i : ℕ) → AreLimbs limbs → value (take i limbs) < weight i
+value-take-small limbs zero small = omega
+value-take-small [] (suc i) small = some-weight (suc i)
+value-take-small (limb ∷ limbs) (suc i) small =
+    omega only (value-take-small limbs i λ n. small (suc n), small zero)
+
+pub value-small : (limbs : List ℕ) → AreLimbs limbs → value limbs < weight (length limbs)
+value-small [] small = omega
+value-small (limb ∷ limbs) small = omega only (value-small limbs λ n. small (suc n), small zero)
+
+pub weight-grows : (m n : ℕ) → m ≤ n → weight m ≤ weight n
+weight-grows zero n less = some-weight n
+weight-grows (suc m) zero less = absurd omega
+weight-grows (suc m) (suc n) less = omega only (weight-grows m n (omega only less))
+
+pub shorter : (a b : List ℕ) → AreLimbs a → IsTrimmed b → length a < length b → value a < value b
+shorter a b small trimmed less = elim trimmed [
+  | inl none ↦ absurd (omega only (none, less))
+  | inr large ↦
+      omega only
+        (value-small a small, large, weight-grows (length a) (length b - 1) (omega only less))
+]
+
+-- The highest limb that differs decides.
+pub differ : (a b : List ℕ) (i : ℕ)
+    → AreLimbs a
+    → value (drop (suc i) a) ≡ value (drop (suc i) b)
+    → get_or a i 0 < get_or b i 0
+    → value a < value b
+differ a b i small same less =
+    let rise : value (drop i a) + 1 ≤ value (drop i b) =
+      omega only (value-drop-next a i, value-drop-next b i, same, less) in
+    omega only (value-split a i, value-split b i, value-take-small a i small,
+      mul-le-mul_left (weight i) rise)
+
+-- ---- What was read
+
+pub get-of-found : (list : List ℕ) (i a : ℕ) → get_elem? list i ≡ some a → get_or list i 0 ≡ a
+get-of-found [] i a found = absurd cc
+get-of-found (b ∷ list) zero a found = grind only found
+get-of-found (b ∷ list) (suc i) a found = get-of-found list i a found
+
+pub get-past : (list : List ℕ) (i : ℕ) → length list ≤ i → get_or list i 0 ≡ 0
+get-past [] i past = refl
+get-past (b ∷ list) zero past = absurd omega
+get-past (b ∷ list) (suc i) past = get-past list i omega
+
+pub limbs-of-items : (list : List ℕ)
+    → ((index item : ℕ) → get_elem? list index ≡ some item → item < 2 ^ 64)
+    → AreLimbs list
+limbs-of-items [] each i = omega
+limbs-of-items (limb ∷ rest) each zero = each 0 limb refl
+limbs-of-items (limb ∷ rest) each (suc i) =
+    limbs-of-items rest (λ index item is. each (suc index) item is) i
+
+pub none-or-some : (n : ℕ) → (n ≡ 0) ⊎ (1 ≤ n)
+none-or-some zero = inl refl
+none-or-some (suc n) = inr omega
+
+pub value-top-zero :
+    (limbs : List ℕ) (n : ℕ) → value limbs < weight n → value (take n limbs) ≡ value limbs
+value-top-zero limbs n small =
+    let split = value-split limbs n in
+    elim (none-or-some (value (drop n limbs))) [
+      | inl none ↦ omega only (split, ap (λ it. weight n * it) none)
+      | inr some-left ↦ absurd (omega only (split, small, mul-le-mul_left (weight n) some-left))
+    ]
+
+pub value-top : (limbs : List ℕ) (n : ℕ)
+    → length limbs ≡ suc n
+    → value limbs ≡ value (take n limbs) + weight n * get_or limbs n 0
+value-top [] n long = absurd (omega only long)
+value-top [ limb ] zero long = omega
+value-top (limb ∷ next ∷ limbs) zero long = absurd (omega only long)
+value-top (limb ∷ limbs) (suc n) long = omega only (value-top limbs n (omega only long))

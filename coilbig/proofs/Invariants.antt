@@ -1,0 +1,198 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.crate.given use
+    bytes-push_bytes-given, bytes-read-given, bytes-write-given, limbs-add-given,
+    limbs-add_product-given, limbs-compare-given, limbs-divide-given, limbs-divide_small-given,
+    limbs-multiply-given, limbs-scale-given, limbs-subtract-given, limbs-subtract_product-given,
+    limbs-take_out-given, limbs-trim-given, power-impl-BigUint-gcd-given,
+    power-impl-BigUint-mod_pow-given, power-impl-BigUint-pow-given, text-push_digits-given,
+    text-read-given, text-write-given
+from Rattle.coilbig.specs.Bytes use little
+from Rattle.coilbig.specs.Limbs use IsTrimmed, value, weight
+from Rattle.coilbig.specs.Text use of_digits
+from Rattle.core.specs.Numbers.Decimal use AreDigits, value_after
+from native.Gcd use gcd
+from native.List use drop, length, take
+from std.Bool use cond
+from std.List use reverse
+from std.Path use ◌≡◌
+
+abbrev pub limbs-trim {𝓁} : limbs-trim-given {𝓁, _}
+limbs-trim = record {
+  loop-limbs = λ now. value now.limbs.old ≡ value now.limbs-initial.old;
+  loop-limbs-measure = λ now. length now.limbs;
+}
+
+abbrev pub limbs-compare {𝓁} : limbs-compare-given {𝓁, _}
+limbs-compare = record {
+  loop-index = λ now.
+      now.index ≤ length now.a.now
+      × (length now.a.now ≡ length now.b.now)
+      × (value (drop now.index now.a.now) ≡ value (drop now.index now.b.now));
+  loop-index-measure = λ now. now.index;
+}
+
+abbrev pub limbs-add {𝓁} : limbs-add-given {𝓁, _}
+limbs-add = record {
+  loop-index = λ now.
+      value now.limbs.old + weight now.index * cond now.carry 1 0
+      ≡ value now.limbs-initial.old + value (take now.index now.other.now);
+}
+
+abbrev pub limbs-subtract {𝓁} : limbs-subtract-given {𝓁, _}
+limbs-subtract = record {
+  loop-index = λ now.
+      value now.limbs.old + value (take now.index now.other.now)
+      ≡ value now.limbs-initial.old + weight now.index * cond now.borrow 1 0;
+}
+
+abbrev pub limbs-add_product {𝓁} : limbs-add_product-given {𝓁, _}
+limbs-add_product = record {
+  loop-index = λ now.
+      value now.limbs.old + weight now.index * now.carry
+      ≡ value now.limbs-initial.old + now.factor * value (take now.index now.other.now);
+}
+
+abbrev pub limbs-subtract_product {𝓁} : limbs-subtract_product-given {𝓁, _}
+limbs-subtract_product = record {
+  loop-index = λ now.
+      value now.limbs.old + now.factor * value (take now.index now.other.now)
+      ≡ value now.limbs-initial.old + weight now.index * now.borrow;
+}
+
+abbrev pub limbs-multiply {𝓁} : limbs-multiply-given {𝓁, _}
+limbs-multiply = record {
+  loop-index = λ now.
+      (length now.product ≡ now.index + length now.b.now)
+      × (value now.product ≡ value (take now.index now.a.now) * value now.b.now);
+}
+
+abbrev pub limbs-scale {𝓁} : limbs-scale-given {𝓁, _}
+limbs-scale = record {
+  loop-index = λ now.
+      (length now.product ≡ now.index)
+      × (value now.product + weight now.index * now.carry
+          ≡ value (take now.index now.limbs.now) * now.factor + now.more);
+}
+
+abbrev pub limbs-divide_small {𝓁} : limbs-divide_small-given {𝓁, _}
+limbs-divide_small = record {
+  loop-index = λ now.
+      now.index ≤ length now.limbs.now
+      × now.rest < now.divisor
+      × (value (drop now.index now.limbs.now)
+          ≡ value (reverse now.quotient) * now.divisor + now.rest);
+  loop-index-measure = λ now. now.index;
+}
+
+-- Until nothing is missing, the count is too large, and it is never too small.
+abbrev pub limbs-take_out {𝓁} : limbs-take_out-given {𝓁, _}
+limbs-take_out = record {
+  loop-missing = λ now.
+      (length now.rest.old ≡ length now.rest-initial.old)
+      × (value now.rest.old + now.count * value now.divisor.now
+          ≡ value now.args.rest.old + weight (length now.rest.old) * now.missing)
+      × value now.args.rest.old < (now.count + 1) * value now.divisor.now;
+  loop-missing-measure = λ now. now.count;
+}
+
+abbrev pub limbs-divide {𝓁} : limbs-divide-given {𝓁, _}
+limbs-divide = record {
+  loop-index = λ now.
+      now.index ≤ length now.limbs
+      × (length now.rest ≡ length now.divisor)
+      × value now.rest < value now.divisor
+      × (value (drop now.index now.limbs)
+          ≡ value (reverse now.quotient) * value now.divisor + value now.rest);
+  loop-index-measure = λ now. now.index;
+}
+
+-- ---- Text
+
+-- So many digits are written, and the rest is what they leave.
+abbrev pub text-push_digits {𝓁} : text-push_digits-given {𝓁, _}
+text-push_digits = record {
+  loop-rest = λ now.
+      now.for-counter ≤ 19
+      × AreDigits now.digits.old
+      × (length now.digits.old ≡ length now.digits-initial.old + now.for-counter)
+      × (of_digits now.digits.old + 10 ^ length now.digits.old * now.rest
+          ≡ of_digits now.digits-initial.old + 10 ^ length now.digits-initial.old * now.args.number)
+      × now.rest < 10 ^ (19 - now.for-counter);
+}
+
+abbrev pub text-write {𝓁} : text-write-given {𝓁, _}
+text-write = record {
+  loop-left = λ now.
+      IsTrimmed now.left
+      × AreDigits now.digits
+      × (of_digits now.digits + 10 ^ length now.digits * value now.left ≡ value now.limbs.now);
+  loop-left-measure = λ now. value now.left;
+  loop-digits = λ now. AreDigits now.digits × (of_digits now.digits ≡ value now.limbs.now);
+  loop-digits-measure = λ now. length now.digits;
+}
+
+abbrev pub text-read {𝓁} : text-read-given {𝓁, _}
+text-read = record {
+  loop-index = λ now.
+      now.chunk < now.weight
+      × now.weight ≤ 10 ^ 18
+      × AreDigits (take now.index now.text.now)
+      × (value now.limbs * now.weight + now.chunk ≡ value_after 0 (take now.index now.text.now));
+}
+
+-- ---- Bytes
+
+abbrev pub bytes-push_bytes {𝓁} : bytes-push_bytes-given {𝓁, _}
+bytes-push_bytes = record {
+  loop-rest = λ now.
+      now.for-counter ≤ 8
+      × (length now.bytes.old ≡ length now.bytes-initial.old + now.for-counter)
+      × (little now.bytes.old + 256 ^ length now.bytes.old * now.rest
+          ≡ little now.bytes-initial.old + 256 ^ length now.bytes-initial.old * now.args.number)
+      × now.rest < 256 ^ (8 - now.for-counter);
+}
+
+abbrev pub bytes-write {𝓁} : bytes-write-given {𝓁, _}
+bytes-write = record {
+  loop-index = λ now.
+      (length now.bytes ≡ 8 * now.index)
+      × (little now.bytes ≡ value (take now.index now.limbs.now));
+  loop-bytes = λ now. little now.bytes ≡ value now.limbs.now;
+  loop-bytes-measure = λ now. length now.bytes;
+}
+
+-- The weight is a power of 256 that some other such power takes to 2 ^ 56.
+abbrev pub bytes-read {𝓁} : bytes-read-given {𝓁, _}
+bytes-read = record {
+  loop-index = λ now.
+      now.limb < now.weight
+      × ((left : ℕ) × (now.weight * 256 ^ left ≡ 2 ^ 56))
+      × (weight (length now.limbs) * now.weight ≡ 256 ^ now.index)
+      × (value now.limbs + weight (length now.limbs) * now.limb
+          ≡ little (take now.index now.bytes.now));
+}
+
+-- ---- Powers
+
+abbrev pub power-impl-BigUint-pow {𝓁} : power-impl-BigUint-pow-given {𝓁, _}
+power-impl-BigUint-pow = record {
+  loop-left = λ now. now.product * now.square ^ now.left ≡ now.self.now ^ now.exponent;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub power-impl-BigUint-mod_pow {𝓁} : power-impl-BigUint-mod_pow-given {𝓁, _}
+power-impl-BigUint-mod_pow = record {
+  loop-left = λ now.
+      now.product < now.modulus.now
+      × (now.product * now.square ^ now.left % now.modulus.now
+          ≡ now.self.now ^ now.exponent.now % now.modulus.now);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub power-impl-BigUint-gcd {𝓁} : power-impl-BigUint-gcd-given {𝓁, _}
+power-impl-BigUint-gcd = record {
+  loop-a = λ now. gcd now.a now.b ≡ gcd now.self.now now.other.now;
+  loop-a-measure = λ now. now.b;
+}

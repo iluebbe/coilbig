@@ -1,0 +1,112 @@
+-- Bytes one by one, and how 8 of them make a limb.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.crate.proofs.ValueLaws use value-push
+from Rattle.coilbig.specs.Bytes use little
+from Rattle.coilbig.specs.Limbs use value, weight
+from native.List use get_or, length, length-append, take
+from native.Nat use mul-le-mul_left, mul-le-mul_right, one-le-pow
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+pub little-push : (bytes : List ℕ) (byte : ℕ)
+    → little (bytes ++ [ byte ]) ≡ little bytes + 256 ^ length bytes * byte
+little-push [] byte = omega
+little-push (first ∷ bytes) byte = omega only (little-push bytes byte)
+
+pub little-take-next : (bytes : List ℕ) (i : ℕ)
+    → little (take (suc i) bytes) ≡ little (take i bytes) + 256 ^ i * get_or bytes i 0
+little-take-next [] zero = omega
+little-take-next [] (suc i) = omega
+little-take-next (byte ∷ bytes) zero = omega
+little-take-next (byte ∷ bytes) (suc i) = omega only (little-take-next bytes i)
+
+pub little-top : (bytes : List ℕ) (n : ℕ)
+    → length bytes ≡ suc n
+    → little bytes ≡ little (take n bytes) + 256 ^ n * get_or bytes n 0
+little-top [] n long = absurd (omega only long)
+little-top [ byte ] zero long = omega
+little-top (byte ∷ next ∷ bytes) zero long = absurd (omega only long)
+little-top (byte ∷ bytes) (suc n) long = omega only (little-top bytes n (omega only long))
+
+pub weight-in-bytes : (n : ℕ) → weight n ≡ 256 ^ (8 * n)
+weight-in-bytes zero = refl
+weight-in-bytes (suc n) =
+    let more : 8 * suc n ≡ 8 + 8 * n = omega in
+    omega only (weight-in-bytes n, ap (λ it. 256 ^ it) more)
+
+-- A limb that isn't full yet has room for one more byte.
+pub byte-fits : (limb weight byte left : ℕ)
+    → limb < weight
+    → byte < 256
+    → weight * 256 ^ left ≡ 2 ^ 56
+    → limb + byte * weight < 2 ^ 64
+byte-fits limb weight byte left small byte-small whole = omega only (small, whole,
+    mul-le-mul_left weight (one-le-pow left 256 omega), mul-le-mul_right weight byte-small)
+
+-- ---- Reading
+
+pub byte-more : (bytes limbs : List ℕ) (i limb place byte left : ℕ)
+    → limb < place
+    → byte < 256
+    → place * 256 ^ left ≡ 2 ^ 56
+    → place < 2 ^ 56
+    → weight (length limbs) * place ≡ 256 ^ i
+    → value limbs + weight (length limbs) * limb ≡ little (take i bytes)
+    → get_or bytes i 0 ≡ byte
+    → limb + byte * place < place * 256
+      × ((left : ℕ) × (place * 256 * 256 ^ left ≡ 2 ^ 56))
+      × (weight (length limbs) * (place * 256) ≡ 256 ^ suc i)
+      × (value limbs + weight (length limbs) * (limb + byte * place) ≡ little (take (suc i) bytes))
+byte-more bytes limbs i limb place byte zero small byte-small whole part high now here =
+    absurd (omega only (whole, part))
+byte-more bytes limbs i limb place byte (suc left) small byte-small whole part high now here =
+    (omega only (small, mul-le-mul_right place byte-small), (left, omega only whole),
+      omega only high,
+      omega only
+        (now, little-take-next bytes i, ap (λ it. 256 ^ i * it) here, ap (λ it. it * byte) high))
+
+pub byte-last : (bytes limbs : List ℕ) (i limb place byte left : ℕ)
+    → place * 256 ^ left ≡ 2 ^ 56
+    → 2 ^ 56 ≤ place
+    → weight (length limbs) * place ≡ 256 ^ i
+    → value limbs + weight (length limbs) * limb ≡ little (take i bytes)
+    → get_or bytes i 0 ≡ byte
+    → (weight (length (limbs ++ [ limb + byte * place ])) * 1 ≡ 256 ^ suc i)
+      × (value (limbs ++ [ limb + byte * place ])
+            + weight (length (limbs ++ [ limb + byte * place ])) * 0
+          ≡ little (take (suc i) bytes))
+byte-last bytes limbs i limb place byte left whole full high now here =
+    let place-is : place ≡ 2 ^ 56 =
+      omega only (whole, full, mul-le-mul_left place (one-le-pow left 256 omega)) in
+    let long : length (limbs ++ [ limb + byte * place ]) ≡ suc (length limbs) =
+      omega only (length-append limbs [ limb + byte * place ]) in
+    (omega only (ap weight long, high, ap (λ it. weight (length limbs) * it) place-is),
+      omega only (now, value-push limbs (limb + byte * place), little-take-next bytes i,
+        ap (λ it. 256 ^ i * it) here, ap (λ it. it * byte) high))
+
+-- ---- Writing
+
+pub byte-out : (bytes : List ℕ) (rest j start : ℕ)
+    → j < 8
+    → little bytes + 256 ^ length bytes * rest ≡ start
+    → rest < 256 ^ (8 - j)
+    → (little (bytes ++ [ rest % 256 ]) + 256 ^ length (bytes ++ [ rest % 256 ]) * (rest / 256)
+        ≡ start)
+      × rest / 256 < 256 ^ (8 - suc j)
+byte-out bytes rest j start less now small =
+    let long : length (bytes ++ [ rest % 256 ]) ≡ suc (length bytes) =
+      omega only (length-append bytes [ rest % 256 ]) in
+    let parts : rest ≡ rest % 256 + 256 * (rest / 256) = omega in
+    let room : 8 - j ≡ suc (8 - suc j) = omega only less in
+    (omega only (little-push bytes (rest % 256), now, ap (λ it. 256 ^ length bytes * it) parts,
+        ap (λ it. 256 ^ it * (rest / 256)) long),
+      omega only (small, ap (λ it. 256 ^ it) room, parts))
+
+pub short : (bytes : List ℕ) (n top : ℕ)
+    → length bytes ≡ suc n
+    → get_or bytes n 0 ≡ top
+    → 1 ≤ top
+    → 256 ^ n ≤ little bytes
+short bytes n top long is some =
+    omega only (little-top bytes n long, ap (λ it. 256 ^ n * it) is, mul-le-mul_left (256 ^ n) some)

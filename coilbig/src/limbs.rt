@@ -1,0 +1,239 @@
+//! Arithmetic on numbers that are limbs of 64 bits, the lowest first.
+
+use std::cmp::Ordering;
+
+ghost { from Rattle.coilbig.specs.Limbs use IsTrimmed, value, weight };
+ghost { from Rattle.core.specs.Traits.Cmp use nat_cmp };
+ghost { from native.List use get_or, length };
+
+/// The limb there, and 0 beyond the top.
+fn limb_at(limbs: &[u64], index: usize) -> u64
+    ensures { result ≡ get_or limbs.now index 0 }
+{
+    if index < limbs.len() { limbs[index] } else { 0 }
+}
+
+/// Takes away zeros at the top.
+pub(crate) fn trim(limbs: &mut Vec<u64>)
+    ensures value { value limbs.new ≡ value limbs.old }
+    ensures trimmed { IsTrimmed limbs.new }
+{
+    while !limbs.is_empty() && limbs[limbs.len() - 1] == 0 {
+        limbs.pop();
+    }
+}
+
+/// Which number is larger.
+pub(crate) fn compare(a: &[u64], b: &[u64]) -> Ordering
+    requires a { IsTrimmed a.now }
+    requires b { IsTrimmed b.now }
+    ensures { result ≡ nat_cmp (value a.now) (value b.now) }
+{
+    if a.len() != b.len() {
+        return a.len().cmp(&b.len());
+    }
+    let mut index = a.len();
+    while index > 0 {
+        index -= 1;
+        if a[index] != b[index] {
+            return a[index].cmp(&b[index]);
+        }
+    }
+    Ordering::Equal
+}
+
+/// Adds the other number, and gives what doesn't fit.
+fn add(limbs: &mut [u64], other: &[u64]) -> bool
+    requires { length other.now ≤ length limbs.old }
+    ensures sum { value limbs.new + weight (length limbs.old) * cond result 1 0 ≡ value limbs.old + value other.now }
+    ensures length { length limbs.new ≡ length limbs.old }
+{
+    let mut carry = false;
+    for index in 0..limbs.len() {
+        let (limb, next) = limbs[index].carrying_add(limb_at(other, index), carry);
+        limbs[index] = limb;
+        carry = next;
+    }
+    carry
+}
+
+/// Takes the other number away, and gives what is missing.
+pub(crate) fn subtract(limbs: &mut [u64], other: &[u64]) -> bool
+    requires { length other.now ≤ length limbs.old }
+    ensures difference {
+        value limbs.new + value other.now ≡ value limbs.old + weight (length limbs.old) * cond result 1 0
+    }
+    ensures length { length limbs.new ≡ length limbs.old }
+{
+    let mut borrow = false;
+    for index in 0..limbs.len() {
+        let (limb, next) = limbs[index].borrowing_sub(limb_at(other, index), borrow);
+        limbs[index] = limb;
+        borrow = next;
+    }
+    borrow
+}
+
+/// Adds a multiple of the other number, and gives what doesn't fit.
+fn add_product(limbs: &mut [u64], other: &[u64], factor: u64) -> u64
+    requires { length other.now ≤ length limbs.old }
+    ensures sum {
+        value limbs.new + weight (length limbs.old) * result ≡ value limbs.old + factor * value other.now
+    }
+    ensures length { length limbs.new ≡ length limbs.old }
+{
+    let mut carry = 0;
+    for index in 0..limbs.len() {
+        let (limb, next) = factor.carrying_mul_add(limb_at(other, index), carry, limbs[index]);
+        limbs[index] = limb;
+        carry = next;
+    }
+    carry
+}
+
+/// Takes a multiple of the other number away, and gives what is missing.
+fn subtract_product(limbs: &mut [u64], other: &[u64], factor: u64) -> u64
+    requires { length other.now ≤ length limbs.old }
+    ensures difference {
+        value limbs.new + factor * value other.now ≡ value limbs.old + weight (length limbs.old) * result
+    }
+    ensures length { length limbs.new ≡ length limbs.old }
+{
+    let mut borrow = 0;
+    for index in 0..limbs.len() {
+        let (low, high) = factor.carrying_mul(limb_at(other, index), borrow);
+        let (limb, is_less) = limbs[index].borrowing_sub(low, false);
+        limbs[index] = limb;
+        borrow = high + is_less as u64;
+    }
+    borrow
+}
+
+/// The sum of both numbers.
+pub(crate) fn sum(longer: &[u64], shorter: &[u64]) -> Vec<u64>
+    requires { length shorter.now ≤ length longer.now }
+    ensures { value result ≡ value longer.now + value shorter.now }
+{
+    let mut limbs = longer.to_vec();
+    let carry = add(&mut limbs, shorter);
+    limbs.push(carry as u64);
+    limbs
+}
+
+pub(crate) fn multiply(a: &[u64], b: &[u64]) -> Vec<u64>
+    ensures { value result ≡ value a.now * value b.now }
+{
+    let mut product = vec![0; b.len()];
+    for index in 0..a.len() {
+        let (_, top) = product.split_at_mut(index);
+        let carry = add_product(top, b, a[index]);
+        product.push(carry);
+    }
+    product
+}
+
+/// A multiple of the number, and one more limb.
+pub(crate) fn scale(limbs: &[u64], factor: u64, more: u64) -> Vec<u64>
+    ensures { value result ≡ value limbs.now * factor + more }
+{
+    let mut product = Vec::new();
+    let mut carry = more;
+    for index in 0..limbs.len() {
+        let (limb, next) = factor.carrying_mul(limbs[index], carry);
+        product.push(limb);
+        carry = next;
+    }
+    product.push(carry);
+    product
+}
+
+/// Divides by one limb.
+pub(crate) fn divide_small(limbs: &[u64], divisor: u64) -> (Vec<u64>, u64)
+    requires { 0 < divisor }
+    ensures value { value limbs.now ≡ value result.0 * divisor + result.1 }
+    ensures rest { result.1 < divisor }
+{
+    let mut quotient = Vec::new();
+    let mut rest = 0;
+    let mut index = limbs.len();
+    while index > 0 {
+        index -= 1;
+        let number = rest as u128 * 0x1_0000_0000_0000_0000 + limbs[index] as u128;
+        quotient.push((number / divisor as u128) as u64);
+        rest = (number % divisor as u128) as u64;
+    }
+    quotient.reverse();
+    (quotient, rest)
+}
+
+/// Takes the divisor away as often as it goes, and gives how often.
+///
+/// This is step D of Donald E. Knuth's Algorithm D. Its guess is never too small, and at most 2 too large if the
+/// divisor's top bit is set.
+fn take_out(rest: &mut [u64], divisor: &[u64]) -> u64
+    requires length { length rest.old ≡ length divisor.now + 1 }
+    requires divisor { weight (length divisor.now - 1) ≤ value divisor.now }
+    requires filled { 0 < length divisor.now }
+    requires fits { value rest.old < 2 ^ 64 * value divisor.now }
+    ensures value { value rest.old ≡ result * value divisor.now + value rest.new }
+    ensures rest { value rest.new < value divisor.now }
+    ensures length { length rest.new ≡ length rest.old }
+{
+    let size = divisor.len();
+    let top = rest[size] as u128 * 0x1_0000_0000_0000_0000 + rest[size - 1] as u128;
+    let guess = top / divisor[size - 1] as u128;
+    let mut count = if guess < 0x1_0000_0000_0000_0000 { guess as u64 } else { 0xffff_ffff_ffff_ffff };
+    let mut missing = subtract_product(rest, divisor, count);
+    while missing > 0 {
+        count -= 1;
+        missing -= add(rest, divisor) as u64;
+    }
+    count
+}
+
+/// Divides, with a quotient and a rest that may have zeros at the top.
+pub(crate) fn divide(limbs: &[u64], divisor: &[u64]) -> (Vec<u64>, Vec<u64>)
+    requires divisor { weight (length divisor.now - 1) ≤ value divisor.now }
+    requires filled { 0 < length divisor.now }
+    ensures value { value limbs.now ≡ value result.0 * value divisor.now + value result.1 }
+    ensures rest { value result.1 < value divisor.now }
+{
+    let shift = divisor[divisor.len() - 1].leading_zeros();
+    let factor = 1u64 << shift;
+    let limbs = scale(limbs, factor, 0);
+    let mut divisor = scale(divisor, factor, 0);
+    trim(&mut divisor);
+
+    let mut quotient = Vec::new();
+    let mut rest = vec![0; divisor.len()];
+    let mut index = limbs.len();
+    while index > 0 {
+        index -= 1;
+        rest.insert(0, limbs[index]);
+        quotient.push(take_out(&mut rest, &divisor));
+        rest.pop();
+    }
+    quotient.reverse();
+    (quotient, divide_small(&rest, factor).0)
+}
+
+/// Multiplies by `2 ^ places`.
+pub(crate) fn shift_up(limbs: &[u64], places: usize) -> Vec<u64>
+    ensures { value result ≡ value limbs.now * 2 ^ places }
+{
+    let mut shifted = vec![0; places / 64];
+    shifted.append(&mut scale(limbs, 1 << (places % 64), 0));
+    shifted
+}
+
+/// Divides by `2 ^ places`, rounded down.
+pub(crate) fn shift_down(limbs: &[u64], places: usize) -> Vec<u64>
+    ensures { value result ≡ value limbs.now / 2 ^ places }
+{
+    let skipped = places / 64;
+    if skipped >= limbs.len() {
+        return Vec::new();
+    }
+    let (_, rest) = limbs.split_at(skipped);
+    divide_small(rest, 1 << (places % 64)).0
+}

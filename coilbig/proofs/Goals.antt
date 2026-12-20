@@ -1,0 +1,607 @@
+-- The goals that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Goals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.crate.needs use
+    limbs-add-loop-index-preserved-goal, limbs-add-returns-clause-sum-goal,
+    limbs-add_product-loop-index-preserved-goal, limbs-add_product-returns-clause-sum-goal,
+    limbs-compare-loop-index-preserved-goal, limbs-compare-returns-then-a-b-goal,
+    limbs-compare-returns-then-len-len-goal, limbs-divide-loop-index-init-goal,
+    limbs-divide-loop-index-preserved-goal, limbs-divide-overflow_shl-factor-goal,
+    limbs-divide-returns-goal, limbs-divide_small-loop-index-preserved-goal,
+    limbs-limb_at-returns-goal, limbs-multiply-loop-index-init-goal,
+    limbs-multiply-loop-index-preserved-goal, limbs-multiply-returns-goal,
+    limbs-scale-loop-index-preserved-goal, limbs-scale-returns-goal,
+    limbs-subtract-loop-index-preserved-goal, limbs-subtract-returns-clause-difference-goal,
+    limbs-subtract_product-loop-index-preserved-goal,
+    limbs-subtract_product-returns-clause-difference-goal, limbs-take_out-loop-missing-init-goal,
+    limbs-take_out-loop-missing-preserved-goal, limbs-take_out-loop-missing-smaller-goal,
+    limbs-take_out-nonzero_div-guess-goal, limbs-take_out-overflow_sub-count-goal,
+    limbs-trim-loop-limbs-preserved-goal, limbs-trim-returns-clause-trimmed-goal
+from Rattle.coilbig.crate.proofs.Comparing use order-by-length, order-by-limb
+from Rattle.coilbig.crate.proofs.StepLaws use
+    add-next, below-next, carry-fits, count-left, count-next, count-some, divide-next, factor-left,
+    guess-capped, guess-enough, long-next, multiply-next, scale-next, subtract-next, top-limb,
+    unscaled
+from Rattle.coilbig.crate.proofs.ValueLaws use
+    get-of-found, get-past, limbs-of-items, none-or-some, some-weight, value-drop-next, value-push,
+    value-small, value-top, value-zeros
+from Rattle.coilbig.specs.Limbs use IsTrimmed, value, weight
+from Rattle.core.specs.Numbers.Bits use LeadingZeros
+from RattleLanguage.Target use address_space
+from native.List use
+    drop, drop_of_length-le, get_elem?, get_or, length, length-take_of_le, set, take,
+    take_of_length-le
+from native.Nat use div-add-mod, mod-lt, mul-le-mul_left
+from std.Bool use cond
+from std.List use List, [], reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A counter below another number doesn't wrap around.
+counts-on : (counter end size : ℕ)
+    → counter < end
+    → end < size
+    → size ≡ 2 ^ 64
+    → (counter + 1) % size ≡ suc counter
+counts-on counter end size less fits is =
+    subst (λ it. (counter + 1) % it ≡ suc counter) (sym is) (omega only (less, fits, is))
+
+pub limbs-limb_at-returns : limbs-limb_at-returns-goal {𝓁}
+limbs-limb_at-returns known = elim known.if-index-len.branch [
+  | inl way ↦
+      way.value-is
+      ∙ sym (
+          get-of-found known.args.limbs.now known.args.index way.element-limbs.value
+            way.element-limbs.is)
+  | inr way ↦
+      way.value-is
+      ∙ sym (
+          get-past known.args.limbs.now known.args.index
+            (omega only (way.if-index-len.is, known.len.ensures.value)))
+]
+
+pub limbs-trim-loop-limbs-preserved : limbs-trim-loop-limbs-preserved-goal {𝓁}
+limbs-trim-loop-limbs-preserved known =
+    let limbs = known.loop-limbs.limbs in
+    let some : 1 ≤ length limbs = grind (known.is_empty.ensures.value, known.if-not-is_empty.is) in
+    let long : length limbs ≡ suc (length limbs - 1) = omega only some in
+    let found : get_or limbs (length limbs - 1) 0 ≡ known.element-value.value =
+      get-of-found limbs (length limbs - 1) known.element-value.value
+        (grind only (known.element-value.is, known.deref.ensures.value, known.len.ensures.value)) in
+    let zero-there : weight (length limbs - 1) * get_or limbs (length limbs - 1) 0 ≡ 0 =
+      ap (λ it. weight (length limbs - 1) * it) (found ∙ known.if-deref-eq0.is) ∙ omega in
+    ap value known.pop.ensures.rest
+    ∙ omega only (value-top limbs (length limbs - 1) long, zero-there, known.loop-limbs.invariant)
+
+pub limbs-trim-returns-clause-trimmed : limbs-trim-returns-clause-trimmed-goal {𝓁}
+limbs-trim-returns-clause-trimmed known =
+    let limbs = known.loop-limbs.limbs in
+    let trimmed : IsTrimmed limbs = elim known.not-then-not-is_empty.branch [
+      | inl way ↦ inl (grind (way.if-not-is_empty.is, known.is_empty.ensures.value))
+      | inr way ↦
+          let some : 1 ≤ length limbs =
+            grind (known.is_empty.ensures.value, way.if-not-is_empty.is) in
+          let long : length limbs ≡ suc (length limbs - 1) = omega only some in
+          let found : get_or limbs (length limbs - 1) 0 ≡ way.element-value.value =
+            get-of-found limbs (length limbs - 1) way.element-value.value
+              (grind only (way.element-value.is, way.deref.ensures.value, way.len.ensures.value)) in
+          inr (elim (none-or-some way.element-value.value) [
+            | inl none ↦ absurd (way.if-deref-eq0.is none)
+            | inr there ↦ omega only (value-top limbs (length limbs - 1) long,
+                ap (λ it. weight (length limbs - 1) * it) found,
+                mul-le-mul_left (weight (length limbs - 1)) there)
+          ])
+    ] in
+    subst IsTrimmed (sym known.end-limbs) trimmed
+
+pub limbs-compare-returns-then-len-len : limbs-compare-returns-then-len-len-goal {𝓁}
+limbs-compare-returns-then-len-len known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let other : length a ≡ length b → ⊥ =
+      λ is. known.if-len-len.is (known.len.ensures.value ∙ is ∙ sym known.len-2.ensures.value) in
+    known.cmp.ensures.value
+    ∙ grind only (known.len-then-len-len.ensures.value, known.len-then-len-len-2.ensures.value,
+        order-by-length a b (limbs-of-items a known.ranges.a-items)
+          (limbs-of-items b known.ranges.b-items) known.requires.a known.requires.b other)
+
+pub limbs-compare-returns-then-a-b : limbs-compare-returns-then-a-b-goal {𝓁}
+limbs-compare-returns-then-a-b known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let here : known.loop-index.index ≡ suc known.index.result =
+      omega only (known.index.is, known.loop-index-test.is) in
+    known.cmp-then-a-b.ensures.value
+    ∙ order-by-limb a b known.index.result known.element-a.value known.element-b.value
+        (limbs-of-items a known.ranges.a-items) (limbs-of-items b known.ranges.b-items)
+        (subst (λ i. value (drop i a) ≡ value (drop i b)) here known.loop-index.invariant.2)
+        (get-of-found a known.index.result known.element-a.value known.element-a.is)
+        (get-of-found b known.index.result known.element-b.value known.element-b.is) known.if-a-b.is
+
+pub limbs-compare-loop-index-preserved : limbs-compare-loop-index-preserved-goal {𝓁}
+limbs-compare-loop-index-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.index.result in
+    let here : known.loop-index.index ≡ suc i =
+      omega only (known.index.is, known.loop-index-test.is) in
+    let above : value (drop (suc i) a) ≡ value (drop (suc i) b) =
+      subst (λ i. value (drop i a) ≡ value (drop i b)) here known.loop-index.invariant.2 in
+    (omega only (known.index.is, known.loop-index.invariant.0), known.loop-index.invariant.1,
+      omega only (value-drop-next a i, value-drop-next b i, above, known.if-a-b.is,
+        get-of-found a i known.element-a.value known.element-a.is,
+        get-of-found b i known.element-b.value known.element-b.is))
+
+pub limbs-add-loop-index-preserved : limbs-add-loop-index-preserved-goal {𝓁}
+limbs-add-loop-index-preserved known =
+    let i = known.loop-index.index in
+    let limbs = known.loop-index.limbs in
+    let other = known.args.other.now in
+    let start = known.args.limbs.old in
+    let new = known.carrying_add-limb.result.0 in
+    let next = known.carrying_add-limb.result.1 in
+    let found = get-of-found limbs i known.element-limbs.value known.element-limbs.is in
+    let wide = known.wide_words.address_space in
+    let step : new + cond next 1 0 * 2 ^ 64
+        ≡ 1 * get_or other i 0 + cond known.loop-index.carry 1 0 + get_or limbs i 0 =
+      grind (known.carrying_add-limb.ensures.value, found, known.limb_at.ensures.value, wide,
+        known.target-width) in
+    let more =
+      add-next limbs other i new 1 (cond known.loop-index.carry 1 0) (cond next 1 0) (value start)
+        (omega only
+          (known.loop-index-test.is, known.len.ensures.value, known.loop-index.limbs-keeps_length))
+        step (omega only known.loop-index.invariant) in
+    subst
+      (λ n. value (set limbs i new) + weight n * cond next 1 0 ≡ value start + value (take n other))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range wide))
+      (omega only more)
+
+pub limbs-add-returns-clause-sum : limbs-add-returns-clause-sum-goal {𝓁}
+limbs-add-returns-clause-sum known =
+    let other = known.args.other.now in
+    let old = known.args.limbs.old in
+    let carry : ℕ = cond known.loop-index.carry 1 0 in
+    let all : known.loop-index.index ≡ length old =
+      omega only (known.loop-index-test.is, known.loop-index.is-between, known.len.ensures.value) in
+    let over : take (length old) other ≡ other = take_of_length-le other known.requires in
+    grind only (known.end-limbs, all, over, known.loop-index.invariant)
+
+pub limbs-subtract-loop-index-preserved : limbs-subtract-loop-index-preserved-goal {𝓁}
+limbs-subtract-loop-index-preserved known =
+    let i = known.loop-index.index in
+    let limbs = known.loop-index.limbs in
+    let other = known.args.other.now in
+    let start = known.args.limbs.old in
+    let new = known.borrowing_sub-limb.result.0 in
+    let next : ℕ = cond known.borrowing_sub-limb.result.1 1 0 in
+    let borrow : ℕ = cond known.loop-index.borrow 1 0 in
+    let found = get-of-found limbs i known.element-limbs.value known.element-limbs.is in
+    let step : new + (1 * get_or other i 0 + borrow) ≡ get_or limbs i 0 + next * 2 ^ 64 =
+      grind (known.borrowing_sub-limb.ensures.value, found, known.limb_at.ensures.value,
+        known.wide_words.address_space, known.target-width) in
+    let more =
+      subtract-next limbs other i new 1 borrow next (value start)
+        (omega only
+          (known.loop-index-test.is, known.len.ensures.value, known.loop-index.limbs-keeps_length))
+        step (omega only known.loop-index.invariant) in
+    subst (λ n. value (set limbs i new) + value (take n other) ≡ value start + weight n * next)
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (omega only more)
+
+pub limbs-subtract-returns-clause-difference : limbs-subtract-returns-clause-difference-goal {𝓁}
+limbs-subtract-returns-clause-difference known =
+    let other = known.args.other.now in
+    let old = known.args.limbs.old in
+    let all : known.loop-index.index ≡ length old =
+      omega only (known.loop-index-test.is, known.loop-index.is-between, known.len.ensures.value) in
+    let over : take (length old) other ≡ other = take_of_length-le other known.requires in
+    grind only (known.end-limbs, all, over, known.loop-index.invariant)
+
+pub limbs-add_product-loop-index-preserved : limbs-add_product-loop-index-preserved-goal {𝓁}
+limbs-add_product-loop-index-preserved known =
+    let i = known.loop-index.index in
+    let limbs = known.loop-index.limbs in
+    let other = known.args.other.now in
+    let start = known.args.limbs.old in
+    let factor = known.args.factor in
+    let new = known.carrying_mul_add-limb.result.0 in
+    let next = known.carrying_mul_add-limb.result.1 in
+    let found = get-of-found limbs i known.element-limbs.value known.element-limbs.is in
+    let step : new + next * 2 ^ 64
+        ≡ factor * get_or other i 0 + known.loop-index.carry + get_or limbs i 0 =
+      omega only (known.carrying_mul_add-limb.ensures.value, found,
+        ap (λ it. factor * it) known.limb_at.ensures.value) in
+    subst
+      (λ n. value (set limbs i new) + weight n * next ≡ value start + factor * value (take n other))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (add-next limbs other i new factor known.loop-index.carry next (value start)
+        (omega only
+          (known.loop-index-test.is, known.len.ensures.value, known.loop-index.limbs-keeps_length))
+        step known.loop-index.invariant)
+
+pub limbs-add_product-returns-clause-sum : limbs-add_product-returns-clause-sum-goal {𝓁}
+limbs-add_product-returns-clause-sum known =
+    let other = known.args.other.now in
+    let old = known.args.limbs.old in
+    let all : known.loop-index.index ≡ length old =
+      omega only (known.loop-index-test.is, known.loop-index.is-between, known.len.ensures.value) in
+    let over : take (length old) other ≡ other = take_of_length-le other known.requires in
+    grind only (known.end-limbs, all, over, known.loop-index.invariant)
+
+pub limbs-subtract_product-loop-index-preserved :
+    limbs-subtract_product-loop-index-preserved-goal {𝓁}
+limbs-subtract_product-loop-index-preserved known =
+    let i = known.loop-index.index in
+    let limbs = known.loop-index.limbs in
+    let other = known.args.other.now in
+    let start = known.args.limbs.old in
+    let factor = known.args.factor in
+    let new = known.borrowing_sub-limb.result.0 in
+    let less : ℕ = cond known.borrowing_sub-limb.result.1 1 0 in
+    let high = known.carrying_mul-low.result.1 in
+    let found = get-of-found limbs i known.element-limbs.value known.element-limbs.is in
+    let next-is : known.borrow.result ≡ high + less = grind only known.borrow.is in
+    let taken : new + known.carrying_mul-low.result.0 ≡ get_or limbs i 0 + less * 2 ^ 64 =
+      grind (known.borrowing_sub-limb.ensures.value, found) in
+    let step : new + (factor * get_or other i 0 + known.loop-index.borrow)
+        ≡ get_or limbs i 0 + known.borrow.result * 2 ^ 64 =
+      omega only (taken, next-is, known.carrying_mul-low.ensures.value,
+        ap (λ it. factor * it) known.limb_at.ensures.value) in
+    subst
+      (λ n.
+        value (set limbs i new) + factor * value (take n other)
+        ≡ value start + weight n * known.borrow.result)
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (subtract-next limbs other i new factor known.loop-index.borrow known.borrow.result
+        (value start)
+        (omega only
+          (known.loop-index-test.is, known.len.ensures.value, known.loop-index.limbs-keeps_length))
+        step known.loop-index.invariant)
+
+pub limbs-subtract_product-returns-clause-difference :
+    limbs-subtract_product-returns-clause-difference-goal {𝓁}
+limbs-subtract_product-returns-clause-difference known =
+    let other = known.args.other.now in
+    let old = known.args.limbs.old in
+    let all : known.loop-index.index ≡ length old =
+      omega only (known.loop-index-test.is, known.loop-index.is-between, known.len.ensures.value) in
+    let over : take (length old) other ≡ other = take_of_length-le other known.requires in
+    grind only (known.end-limbs, all, over, known.loop-index.invariant)
+
+pub limbs-multiply-loop-index-init : limbs-multiply-loop-index-init-goal {𝓁}
+limbs-multiply-loop-index-init known =
+    let zeros = known.vec!from_zero-product.ensures in
+    (omega only (zeros.len, known.vec!len.ensures.value),
+      ap value zeros.elements ∙ value-zeros known.vec!len.result ∙ omega)
+
+pub limbs-multiply-loop-index-preserved : limbs-multiply-loop-index-preserved-goal {𝓁}
+limbs-multiply-loop-index-preserved known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let i = known.loop-index.index in
+    let product = known.loop-index.product in
+    let top = known.borrow-add_product.new in
+    let carry = known.add_product-carry.result in
+    let rest-is : known.split_at_mut-top.result.1.old ≡ drop i product =
+      grind only (known.split_at_mut-top.ensures.rest, known.deref_mut.ensures.before) in
+    let here = get-of-found a i known.element-a.value known.element-a.is in
+    let step : value top + weight (length (drop i product)) * carry
+        ≡ value (drop i product) + get_or a i 0 * value b =
+      grind only (known.add_product-carry.ensures.sum, rest-is, here) in
+    let whole : known.borrow-push.new ≡ (take i product ++ top) ++ [ carry ] =
+      grind only (known.push.ensures.value, known.deref_mut.ensures.after,
+        known.deref_mut.ensures.before, known.split_at_mut-top.ensures.writes_back,
+        known.split_at_mut-top.ensures.front, known.end-value-field-0, known.end-top) in
+    let more =
+      multiply-next a b product top i carry known.loop-index.invariant.0
+        known.loop-index.invariant.1 (grind only (known.borrow-add_product.length, rest-is)) step in
+    subst
+      (λ n.
+        (length known.borrow-push.new ≡ n + length b)
+        × (value known.borrow-push.new ≡ value (take n a) * value b))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (subst (λ it. (length it ≡ suc i + length b) × (value it ≡ value (take (suc i) a) * value b))
+        (sym whole) more)
+
+pub limbs-multiply-returns : limbs-multiply-returns-goal {𝓁}
+limbs-multiply-returns known =
+    let a = known.args.a.now in
+    let over : take known.loop-index.index a ≡ a =
+      take_of_length-le a (omega only (known.loop-index-test.is, known.len.ensures.value)) in
+    known.loop-index.invariant.1 ∙ ap (λ it. value it * value known.args.b.now) over
+
+pub limbs-scale-loop-index-preserved : limbs-scale-loop-index-preserved-goal {𝓁}
+limbs-scale-loop-index-preserved known =
+    let limbs = known.args.limbs.now in
+    let factor = known.args.factor in
+    let i = known.loop-index.index in
+    let product = known.loop-index.product in
+    let limb = known.carrying_mul-limb.result.0 in
+    let next = known.carrying_mul-limb.result.1 in
+    let here = get-of-found limbs i known.element-limbs.value known.element-limbs.is in
+    let more =
+      scale-next limbs product i limb factor known.loop-index.carry next known.args.more
+        known.loop-index.invariant.0 known.loop-index.invariant.1
+        (omega only (known.carrying_mul-limb.ensures.value, ap (λ it. factor * it) here)) in
+    subst
+      (λ n.
+        (length known.borrow-push.new ≡ n)
+        × (value known.borrow-push.new + weight n * next
+            ≡ value (take n limbs) * factor + known.args.more))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (subst
+        (λ it.
+          (length it ≡ suc i)
+          × (value it + weight (suc i) * next
+              ≡ value (take (suc i) limbs) * factor + known.args.more))
+        (sym known.push.ensures.value) more)
+
+pub limbs-scale-returns : limbs-scale-returns-goal {𝓁}
+limbs-scale-returns known =
+    let limbs = known.args.limbs.now in
+    let product = known.loop-index.product in
+    let carry = known.loop-index.carry in
+    let over : take known.loop-index.index limbs ≡ limbs =
+      take_of_length-le limbs (omega only (known.loop-index-test.is, known.len.ensures.value)) in
+    ap value known.push-2.ensures.value
+    ∙ omega only (value-push product carry, known.loop-index.invariant.1,
+        ap (λ n. weight n * carry) known.loop-index.invariant.0,
+        ap (λ it. value it * known.args.factor) over)
+
+pub limbs-divide_small-loop-index-preserved : limbs-divide_small-loop-index-preserved-goal {𝓁}
+limbs-divide_small-loop-index-preserved known =
+    let limbs = known.args.limbs.now in
+    let divisor = known.args.divisor in
+    let quotient = known.loop-index.quotient in
+    let rest = known.loop-index.rest in
+    let i = known.index.result in
+    let number = known.number.result in
+    let here : known.loop-index.index ≡ suc i =
+      omega only (known.index.is, known.loop-index-test.is) in
+    let limb = known.element-limbs.value in
+    let step : rest * 2 ^ 64 + limb ≡ (number / divisor) * divisor + number % divisor =
+      omega only (known.number.is, div-add-mod number divisor) in
+    let more =
+      divide-next limbs quotient i limb (number / divisor) divisor rest (number % divisor)
+        (get-of-found limbs i limb known.element-limbs.is) step
+        (subst (λ n. value (drop n limbs) ≡ value (reverse quotient) * divisor + rest) here
+          known.loop-index.invariant.2) in
+    (omega only (known.index.is, known.loop-index.invariant.0), mod-lt number known.requires,
+      subst (λ it. value (drop i limbs) ≡ value (reverse it) * divisor + number % divisor)
+        (sym known.push.ensures.value) more)
+
+pub limbs-take_out-nonzero_div-guess : limbs-take_out-nonzero_div-guess-goal {𝓁}
+limbs-take_out-nonzero_div-guess known =
+    let divisor = known.args.divisor.now in
+    let n = length divisor - 1 in
+    let long : length divisor ≡ suc n = omega only known.requires.filled in
+    let there =
+      top-limb divisor n (limbs-of-items divisor known.ranges.divisor-items) long
+        known.requires.divisor in
+    let found : get_or divisor n 0 ≡ known.element-divisor.value =
+      get-of-found divisor n known.element-divisor.value
+        (grind only (known.element-divisor.is, known.len-size.ensures.value)) in
+    omega only (there, found)
+
+pub limbs-take_out-loop-missing-init : limbs-take_out-loop-missing-init-goal {𝓁}
+limbs-take_out-loop-missing-init known =
+    let rest = known.args.rest.old in
+    let divisor = known.args.divisor.now in
+    let n = length divisor - 1 in
+    let top = known.element-divisor.value in
+    let high = known.element-rest.value in
+    let low = known.element-rest-2.value in
+    let size-is = known.len-size.ensures.value in
+    let long : length divisor ≡ suc n = omega only known.requires.filled in
+    let there =
+      top-limb divisor n (limbs-of-items divisor known.ranges.divisor-items) long
+        known.requires.divisor in
+    let top-is : get_or divisor n 0 ≡ top =
+      get-of-found divisor n top (grind only (known.element-divisor.is, size-is)) in
+    let low-is : get_or rest n 0 ≡ low =
+      get-of-found rest n low (grind only (known.element-rest-2.is, size-is)) in
+    let high-is : get_or rest (suc n) 0 ≡ high =
+      get-of-found rest (suc n) high (grind only (known.element-rest.is, size-is, long)) in
+    let enough : value rest < (known.if-guess.count + 1) * value divisor =
+      elim known.if-guess.branch [
+        | inl way ↦
+            let next =
+              below-next known.top.result top known.guess.result (omega only (there, top-is))
+                known.guess.is in
+            let count-is : known.if-guess.count ≡ known.guess.result =
+              way.count-is ∙ way.count.is in
+            guess-enough rest divisor n high low top known.if-guess.count
+              (limbs-of-items rest known.ranges.rest-items)
+              (omega only (known.requires.length, long)) long high-is low-is top-is
+              (omega only (next, known.top.is, ap (λ it. it * top) count-is))
+        | inr way ↦
+            subst (λ it. value rest < (it + 1) * value divisor) (sym way.count-is)
+              (guess-capped (value rest) (value divisor) known.requires.fits)
+      ] in
+    (refl,
+      subst
+        (λ n.
+          value known.borrow-subtract_product.new + known.if-guess.count * value divisor
+          ≡ value rest + weight n * known.subtract_product-missing.result)
+        (sym known.borrow-subtract_product.length)
+        known.subtract_product-missing.ensures.difference,
+      enough)
+
+pub limbs-take_out-overflow_sub-count : limbs-take_out-overflow_sub-count-goal {𝓁}
+limbs-take_out-overflow_sub-count known =
+    let rest = known.loop-missing.rest in
+    let small = value-small rest (limbs-of-items rest known.ranges-loop-missing.rest-items) in
+    count-some known.loop-missing.count (value known.args.divisor.now) (value known.args.rest.old) (
+      count-left (value rest) (value known.args.divisor.now) (value known.args.rest.old)
+        known.loop-missing.count known.loop-missing.missing (weight (length rest))
+        known.loop-missing.invariant.1 small known.loop-missing-test.is)
+
+pub limbs-take_out-loop-missing-preserved : limbs-take_out-loop-missing-preserved-goal {𝓁}
+limbs-take_out-loop-missing-preserved known =
+    let rest = known.loop-missing.rest in
+    let after = known.borrow-add.new in
+    let divisor = value known.args.divisor.now in
+    let start = value known.args.rest.old in
+    let count = known.loop-missing.count in
+    let missing = known.loop-missing.missing in
+    let w = weight (length rest) in
+    let small = value-small rest (limbs-of-items rest known.ranges-loop-missing.rest-items) in
+    let less =
+      count-left (value rest) divisor start count missing w known.loop-missing.invariant.1 small
+        known.loop-missing-test.is in
+    let some = count-some count divisor start less in
+    let before : count ≡ suc known.count.result = omega only (known.count.is, some) in
+    let carry : ℕ = cond known.add.result 1 0 in
+    let fits : carry ≤ missing = carry-fits known.add.result missing known.loop-missing-test.is in
+    let missing-is : known.missing.result ≡ missing - carry = grind only known.missing.is in
+    let next =
+      count-next (value rest) (value after) divisor start known.count.result missing w carry
+        (subst (λ it. value rest + it * divisor ≡ start + w * missing) before
+          known.loop-missing.invariant.1)
+        known.add.ensures.sum fits in
+    (known.borrow-add.length ∙ known.loop-missing.rest-keeps_length,
+      subst
+        (λ n. value after + known.count.result * divisor ≡ start + weight n * known.missing.result)
+        (sym known.borrow-add.length)
+        (subst (λ it. value after + known.count.result * divisor ≡ start + w * it) (sym missing-is)
+          next),
+      omega only (less, ap (λ it. it * divisor) before))
+
+pub limbs-take_out-loop-missing-smaller : limbs-take_out-loop-missing-smaller-goal {𝓁}
+limbs-take_out-loop-missing-smaller known =
+    let rest = known.loop-missing.rest in
+    let small = value-small rest (limbs-of-items rest known.ranges-loop-missing.rest-items) in
+    omega only (known.count.is,
+      count-some known.loop-missing.count (value known.args.divisor.now) (value known.args.rest.old)
+        (count-left (value rest) (value known.args.divisor.now) (value known.args.rest.old)
+          known.loop-missing.count known.loop-missing.missing (weight (length rest))
+          known.loop-missing.invariant.1 small known.loop-missing-test.is))
+
+shift-fits : (divisor : List ℕ) (last limb shift : ℕ)
+    → ((index item : ℕ) → get_elem? divisor index ≡ some item → item < 2 ^ 64)
+    → 0 < length divisor
+    → weight (length divisor - 1) ≤ value divisor
+    → last ≡ length divisor
+    → get_elem? divisor (last - 1) ≡ some limb
+    → LeadingZeros 64 limb shift
+    → shift < 64
+shift-fits divisor last limb shift items filled large last-is is zeros =
+    let n = length divisor - 1 in
+    let there = top-limb divisor n (limbs-of-items divisor items) (omega only filled) large in
+    let found : get_or divisor n 0 ≡ limb =
+      get-of-found divisor n limb (grind only (is, last-is)) in
+    omega only (zeros.above_one (omega only (there, found)))
+
+pub limbs-divide-overflow_shl-factor : limbs-divide-overflow_shl-factor-goal {𝓁}
+limbs-divide-overflow_shl-factor known =
+    shift-fits known.args.divisor.now known.len.result known.element-divisor.value
+      known.leading_zeros-shift.result known.ranges.divisor-items known.requires.filled
+      known.requires.divisor known.len.ensures.value known.element-divisor.is
+      known.leading_zeros-shift.ensures.value
+
+pub limbs-divide-loop-index-init : limbs-divide-loop-index-init-goal {𝓁}
+limbs-divide-loop-index-init known =
+    let divisor = known.args.divisor.now in
+    let limbs = known.scale-limbs.result in
+    let zeros = known.vec!from_zero-rest.ensures in
+    let zero-value : value known.vec!from_zero-rest.result ≡ 0 =
+      ap value zeros.elements ∙ value-zeros known.vec!len.result in
+    let some : 1 ≤ value divisor =
+      omega only (some-weight (length divisor - 1), known.requires.divisor) in
+    let scaled : value known.borrow-trim.new ≡ value divisor * known.factor.result + 0 =
+      known.trim.ensures.value ∙ known.scale-divisor.ensures.value in
+    let factor-some : 1 ≤ known.factor.result =
+      factor-left known.factor.result known.leading_zeros-shift.result
+        (shift-fits known.args.divisor.now known.len.result known.element-divisor.value
+          known.leading_zeros-shift.result known.ranges.divisor-items known.requires.filled
+          known.requires.divisor known.len.ensures.value known.element-divisor.is
+          known.leading_zeros-shift.ensures.value)
+        known.factor.is in
+    let nothing : value (drop known.len-index.result limbs) ≡ 0 =
+      ap value (drop_of_length-le limbs (omega only known.len-index.ensures.value)) in
+    (omega only known.len-index.ensures.value, zeros.len ∙ known.vec!len.ensures.value,
+      omega only (zero-value, scaled, mul-le-mul_left (value divisor) factor-some, some),
+      omega only (nothing, zero-value,
+        ap (λ it. value (reverse it) * value known.borrow-trim.new)
+          known.new-quotient.ensures.value))
+
+pub limbs-divide-loop-index-preserved : limbs-divide-loop-index-preserved-goal {𝓁}
+limbs-divide-loop-index-preserved known =
+    let limbs = known.scale-limbs.result in
+    let divisor = known.borrow-trim.new in
+    let quotient = known.loop-index.quotient in
+    let rest = known.loop-index.rest in
+    let i = known.index.result in
+    let limb = known.element-value.value in
+    let count = known.take_out.result in
+    let after = known.borrow-deref_mut.new in
+    let here : known.loop-index.index ≡ suc i =
+      omega only (known.index.is, known.loop-index-test.is) in
+    let long = known.loop-index.invariant.1 in
+    let found : get_or limbs i 0 ≡ limb =
+      get-of-found limbs i limb (grind only (known.element-value.is, known.deref.ensures.value)) in
+    let filled : known.deref_mut.result.old ≡ limb ∷ rest =
+      known.deref_mut.ensures.before ∙ known.insert.ensures.value in
+    let divisor-is : known.deref-2.result.now ≡ divisor = known.deref-2.ensures.value in
+    let after-is : known.deref_mut.result.new ≡ after = known.deref_mut.ensures.after in
+    let step : value (limb ∷ rest) ≡ count * value divisor + value after =
+      grind only (known.take_out.ensures.value, filled, divisor-is, after-is) in
+    let less : value after < value divisor =
+      grind only (known.take_out.ensures.rest, divisor-is, after-is) in
+    let after-long : length after ≡ suc (length divisor) =
+      ap length (sym after-is) ∙ known.take_out.ensures.length ∙ ap length filled ∙ ap suc long in
+    let next =
+      long-next limbs quotient rest after i limb count (value divisor) (length divisor) found step
+        (subst (λ n. value (drop n limbs) ≡ value (reverse quotient) * value divisor + value rest)
+          here known.loop-index.invariant.3)
+        less
+        (value-small divisor
+          (limbs-of-items divisor known.ranges-returned-divisor.divisor-facts.1)) in
+    let one-less : length after - 1 ≡ length divisor = omega only after-long in
+    let popped : known.borrow-pop.new ≡ take (length divisor) after =
+      known.pop.ensures.rest ∙ ap (λ n. take n after) one-less in
+    (omega only (known.index.is, known.loop-index.invariant.0),
+      ap length popped
+        ∙ omega only (length-take_of_le (length divisor) after (omega only after-long)),
+      omega only (ap value popped, next.0, less),
+      omega only (next.1, ap value popped,
+        ap (λ it. value (reverse it) * value divisor) known.push.ensures.value))
+
+pub limbs-divide-returns : limbs-divide-returns-goal {𝓁}
+limbs-divide-returns known =
+    let limbs = known.args.limbs.now in
+    let divisor = known.args.divisor.now in
+    let factor = known.factor.result in
+    let quotient = reverse known.loop-index.quotient in
+    let rest = known.divide_small.result.0 in
+    let turned : known.borrow-deref_mut-2.new ≡ quotient =
+      grind only (known.deref_mut-2.ensures.after, known.deref_mut-2.ensures.before,
+        known.reverse.ensures.value) in
+    let done : known.loop-index.index ≡ 0 = omega only known.loop-index-test.is in
+    let all : drop known.loop-index.index known.scale-limbs.result ≡ known.scale-limbs.result =
+      ap (λ n. drop n known.scale-limbs.result) done in
+    let rest-is : value known.loop-index.rest ≡ value rest * factor + known.divide_small.result.1 =
+      ap value (sym known.deref-3.ensures.value) ∙ known.divide_small.ensures.value in
+    let scaled : value known.borrow-trim.new ≡ value divisor * factor + 0 =
+      known.trim.ensures.value ∙ known.scale-divisor.ensures.value in
+    unscaled (value limbs) (value quotient * value divisor + value rest) factor
+      known.divide_small.result.1
+      (omega only (known.scale-limbs.ensures.value, ap value all, known.loop-index.invariant.3,
+        rest-is, ap (λ it. value quotient * it) scaled))
+      known.divide_small.ensures.rest
+    ∙ ap (λ it. value it * value divisor + value rest) (sym turned)

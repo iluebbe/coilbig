@@ -1,0 +1,248 @@
+-- One turn of each loop over limbs, and what is left after the last.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.crate.proofs.ValueLaws use
+    AreLimbs, none-or-some, value-append, value-drop-next, value-push, value-set, value-small,
+    value-split, value-take-next, value-take-small, value-top, value-top-zero, value-zeros,
+    weight-grows, weight-more
+from Rattle.coilbig.specs.Limbs use IsTrimmed, value, weight
+from native.List use
+    drop, get_or, length, length-append, length-drop, length-replicate, length-take, replicate, set,
+    take
+from native.Nat use
+    div-add-mod, div-eq_of_lt, div-eq_of_lt-le, mod-eq_of_lt, mod-lt, mul-le-mul_left, one-le-pow,
+    pow-add, pow-le-pow_right
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], reverse, reverse-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub add-next : (limbs other : List ℕ) (i new factor carry next start : ℕ)
+    → i < length limbs
+    → new + next * 2 ^ 64 ≡ factor * get_or other i 0 + carry + get_or limbs i 0
+    → value limbs + weight i * carry ≡ start + factor * value (take i other)
+    → value (set limbs i new) + weight (suc i) * next ≡ start + factor * value (take (suc i) other)
+add-next limbs other i new factor carry next start less step now =
+    omega only (value-set limbs i new less, now, ap (λ it. weight i * it) step,
+      ap (λ it. factor * it) (value-take-next other i))
+
+pub subtract-next : (limbs other : List ℕ) (i new factor borrow next start : ℕ)
+    → i < length limbs
+    → new + (factor * get_or other i 0 + borrow) ≡ get_or limbs i 0 + next * 2 ^ 64
+    → value limbs + factor * value (take i other) ≡ start + weight i * borrow
+    → value (set limbs i new) + factor * value (take (suc i) other) ≡ start + weight (suc i) * next
+subtract-next limbs other i new factor borrow next start less step now =
+    omega only (value-set limbs i new less, now, ap (λ it. weight i * it) step,
+      ap (λ it. factor * it) (value-take-next other i))
+
+pub multiply-next : (a b product top : List ℕ) (i carry : ℕ)
+    → length product ≡ i + length b
+    → value product ≡ value (take i a) * value b
+    → length top ≡ length (drop i product)
+    → value top + weight (length (drop i product)) * carry
+      ≡ value (drop i product) + get_or a i 0 * value b
+    → (length ((take i product ++ top) ++ [ carry ]) ≡ suc i + length b)
+      × (value ((take i product ++ top) ++ [ carry ]) ≡ value (take (suc i) a) * value b)
+multiply-next a b product top i carry long now same-long step =
+    let front = take i product in
+    let front-long : length front ≡ i = omega only (length-take i product, long) in
+    let all-long : length (front ++ top) ≡ i + length (drop i product) =
+      omega only (length-append front top, front-long, same-long) in
+    (omega only (length-append (front ++ top) [ carry ], all-long, length-drop i product, long),
+      omega only (value-push (front ++ top) carry, value-append front top, value-split product i,
+        now, ap (λ n. weight n * value top) front-long, ap (λ n. weight n * carry) all-long,
+        ap (λ it. it * carry) (weight-more i (length (drop i product))),
+        ap (λ it. weight i * it) step, ap (λ it. it * value b) (value-take-next a i)))
+
+pub scale-next : (limbs product : List ℕ) (i limb factor carry next more : ℕ)
+    → length product ≡ i
+    → value product + weight i * carry ≡ value (take i limbs) * factor + more
+    → limb + next * 2 ^ 64 ≡ factor * get_or limbs i 0 + carry
+    → (length (product ++ [ limb ]) ≡ suc i)
+      × (value (product ++ [ limb ]) + weight (suc i) * next
+          ≡ value (take (suc i) limbs) * factor + more)
+scale-next limbs product i limb factor carry next more long now step =
+    (omega only (length-append product [ limb ], long),
+      omega only (value-push product limb, ap (λ n. weight n * limb) long, now,
+        ap (λ it. weight i * it) step, ap (λ it. it * factor) (value-take-next limbs i)))
+
+pub reverse-push : (list : List ℕ) (item : ℕ) → reverse (list ++ [ item ]) ≡ item ∷ reverse list
+reverse-push list item = reverse-append list [ item ]
+
+pub divide-next : (limbs quotient : List ℕ) (i limb count divisor rest after : ℕ)
+    → get_or limbs i 0 ≡ limb
+    → rest * 2 ^ 64 + limb ≡ count * divisor + after
+    → value (drop (suc i) limbs) ≡ value (reverse quotient) * divisor + rest
+    → value (drop i limbs) ≡ value (reverse (quotient ++ [ count ])) * divisor + after
+divide-next limbs quotient i limb count divisor rest after here step now =
+    omega only (value-drop-next limbs i, here, step, now,
+      ap (λ it. value it * divisor) (reverse-push quotient count))
+
+-- ---- The guess
+
+pub top-limb : (divisor : List ℕ) (n : ℕ)
+    → AreLimbs divisor
+    → length divisor ≡ suc n
+    → weight n ≤ value divisor
+    → 1 ≤ get_or divisor n 0
+top-limb divisor n small long large = elim (none-or-some (get_or divisor n 0)) [
+  | inl none ↦ absurd (
+      omega only (value-top divisor n long, value-take-small divisor n small, large,
+        ap (λ it. weight n * it) none))
+  | inr some ↦ some
+]
+
+-- The two top limbs say how often the divisor goes, or a bit more.
+pub guess-enough : (rest divisor : List ℕ) (n high low top guess : ℕ)
+    → AreLimbs rest
+    → length rest ≡ suc (suc n)
+    → length divisor ≡ suc n
+    → get_or rest (suc n) 0 ≡ high
+    → get_or rest n 0 ≡ low
+    → get_or divisor n 0 ≡ top
+    → high * 2 ^ 64 + low < (guess + 1) * top
+    → value rest < (guess + 1) * value divisor
+guess-enough rest divisor n high low top guess small rest-long long high-is low-is top-is less =
+    let rest-value : value rest ≡ value (take n rest) + weight n * (high * 2 ^ 64 + low) =
+      omega only (value-top rest (suc n) rest-long, value-take-next rest n,
+        ap (λ it. weight n * it) low-is, ap (λ it. weight n * it) high-is) in
+    let divisor-value : weight n * top ≤ value divisor =
+      omega only (value-top divisor n long, ap (λ it. weight n * it) top-is) in
+    omega only (rest-value, value-take-small rest n small, mul-le-mul_left (weight n) less,
+      mul-le-mul_left (guess + 1) divisor-value)
+
+pub guess-capped : (value-rest value-divisor : ℕ)
+    → value-rest < 2 ^ 64 * value-divisor
+    → value-rest < (18446744073709551615 + 1) * value-divisor
+guess-capped value-rest value-divisor less = omega only less
+
+pub below-next :
+    (top divisor guess : ℕ) → 0 < divisor → guess ≡ top / divisor → top < (guess + 1) * divisor
+below-next top divisor guess some is =
+    omega only (div-add-mod top divisor, mod-lt top some, ap (λ it. divisor * it) is)
+
+-- As long as something is missing, the count is too large.
+pub count-left : (rest divisor start count missing w : ℕ)
+    → rest + count * divisor ≡ start + w * missing
+    → rest < w
+    → 1 ≤ missing
+    → start + 1 ≤ count * divisor
+count-left rest divisor start count missing w now small some =
+    omega only (now, small, mul-le-mul_left w some)
+
+pub count-some : (count divisor start : ℕ) → start + 1 ≤ count * divisor → 1 ≤ count
+count-some zero divisor start less = absurd (omega only less)
+count-some (suc count) divisor start less = omega
+
+pub count-next : (rest after divisor start count missing w carry : ℕ)
+    → rest + suc count * divisor ≡ start + w * missing
+    → after + w * carry ≡ rest + divisor
+    → carry ≤ missing
+    → after + count * divisor ≡ start + w * (missing - carry)
+count-next rest after divisor start count missing w carry now step fits =
+    let parts : missing ≡ (missing - carry) + carry = omega only fits in
+    omega only (now, step, ap (λ it. w * it) parts)
+
+-- A factor on both sides goes away, and so does a rest that is below it.
+pub unscaled : (a b factor rest : ℕ) → a * factor ≡ b * factor + rest → rest < factor → a ≡ b
+unscaled zero zero factor rest is small = refl
+unscaled zero (suc b) factor rest is small = absurd (omega only (is, small))
+unscaled (suc a) zero factor rest is small = absurd (omega only (is, small))
+unscaled (suc a) (suc b) factor rest is small =
+    ap suc (unscaled a b factor rest (omega only is) small)
+
+pub factor-left : (factor shift : ℕ) → shift < 64 → factor ≡ 1 * 2 ^ shift % 2 ^ 64 → 1 ≤ factor
+factor-left factor shift less is =
+    let below : 2 ^ shift ≤ 2 ^ 63 =
+      pow-le-pow_right {n = 2} omega {i = shift} {j = 63} (omega only less) in
+    let some : 1 ≤ 2 ^ shift = one-le-pow shift 2 omega in
+    let same : 1 * 2 ^ shift % 2 ^ 64 ≡ 1 * 2 ^ shift = mod-eq_of_lt (omega only below) in
+    omega only (some, same, is)
+
+-- The rest with one more limb at its low end, after the divisor went as often as it does.
+pub long-next : (limbs quotient rest after : List ℕ) (i limb count divisor n : ℕ)
+    → get_or limbs i 0 ≡ limb
+    → value (limb ∷ rest) ≡ count * divisor + value after
+    → value (drop (suc i) limbs) ≡ value (reverse quotient) * divisor + value rest
+    → value after < divisor
+    → divisor < weight n
+    → (value (take n after) ≡ value after)
+      × (value (drop i limbs)
+          ≡ value (reverse (quotient ++ [ count ])) * divisor + value (take n after))
+long-next limbs quotient rest after i limb count divisor n here step now less small =
+    let same = value-top-zero after n (omega only (less, small)) in
+    let next =
+      divide-next limbs quotient i limb count divisor (value rest) (value after) here
+        (omega only step) now in
+    (same, omega only (next, same))
+
+pub carry-fits : (carry : Bool) (missing : ℕ) → 1 ≤ missing → cond carry 1 0 ≤ missing
+carry-fits true missing some = some
+carry-fits false missing some = omega
+
+-- ---- Shifts
+
+pub weight-in-bits : (n : ℕ) → weight n ≡ 2 ^ (64 * n)
+weight-in-bits zero = refl
+weight-in-bits (suc n) =
+    let more : 64 * suc n ≡ 64 + 64 * n = omega in
+    omega only (weight-in-bits n, ap (λ it. 2 ^ it) more, pow-add 2 64 (64 * n))
+
+pub places-are : (places : ℕ) → weight (places / 64) * 2 ^ (places % 64) ≡ 2 ^ places
+places-are places =
+    let parts : places ≡ 64 * (places / 64) + places % 64 = omega in
+    sym (
+      ap (λ it. 2 ^ it) parts
+      ∙ pow-add 2 (64 * (places / 64)) (places % 64)
+      ∙ ap (λ it. it * 2 ^ (places % 64)) (sym (weight-in-bits (places / 64))))
+
+pub shift-is : (places : ℕ) → (1 * 2 ^ (places % 64)) % 2 ^ 64 ≡ 2 ^ (places % 64)
+shift-is places =
+    let small : places % 64 < 64 = omega in
+    let below : 2 ^ (places % 64) ≤ 2 ^ 63 =
+      pow-le-pow_right {n = 2} omega {i = places % 64} {j = 63} (omega only small) in
+    let one : 1 * 2 ^ (places % 64) ≡ 2 ^ (places % 64) = omega in
+    ap (λ it. it % 2 ^ 64) one ∙ mod-eq_of_lt (omega only below)
+
+pub shifted-up : (limbs scaled : List ℕ) (places : ℕ)
+    → value scaled ≡ value limbs * 2 ^ (places % 64) + 0
+    → value (replicate (places / 64) 0 ++ scaled) ≡ value limbs * 2 ^ places
+shifted-up limbs scaled places is =
+    let zeros : List ℕ = replicate (places / 64) 0 in
+    let long : length zeros ≡ places / 64 = length-replicate (places / 64) 0 in
+    omega only (value-append zeros scaled, value-zeros (places / 64),
+      ap (λ it. weight it * value scaled) long, ap (λ it. weight (places / 64) * it) is,
+      ap (λ it. value limbs * it) (places-are places))
+
+pub shifted-down : (limbs : List ℕ) (places quotient rest : ℕ)
+    → AreLimbs limbs
+    → value (drop (places / 64) limbs) ≡ quotient * 2 ^ (places % 64) + rest
+    → rest < 2 ^ (places % 64)
+    → value limbs / 2 ^ places ≡ quotient
+shifted-down limbs places quotient rest small is less =
+    let w = weight (places / 64) in
+    let f = 2 ^ (places % 64) in
+    let low = value-take-small limbs (places / 64) small in
+    let parts = value-split limbs (places / 64) in
+    let whole = places-are places in
+    div-eq_of_lt-le (2 ^ places)
+      (omega only (parts, ap (λ it. w * it) is, ap (λ it. quotient * it) whole))
+      (omega only (parts, low, ap (λ it. w * it) is, ap (λ it. quotient * it) whole, whole,
+        mul-le-mul_left w less))
+
+pub all-shifted : (limbs : List ℕ) (places : ℕ)
+    → AreLimbs limbs
+    → length limbs ≤ places / 64
+    → value limbs / 2 ^ places ≡ 0
+all-shifted limbs places small short = div-eq_of_lt (
+    omega only (value-small limbs small, weight-grows (length limbs) (places / 64) short,
+      places-are places, mul-le-mul_left (weight (places / 64)) (one-le-pow (places % 64) 2 omega)))
+
+-- ---- How long a number is
+
+pub at-least :
+    (limbs : List ℕ) (n : ℕ) → IsTrimmed limbs → suc n ≤ length limbs → weight n ≤ value limbs
+at-least limbs n trimmed long = elim trimmed [
+  | inl none ↦ absurd (omega only (none, long))
+  | inr large ↦ omega only (large, weight-grows n (length limbs - 1) (omega only long))
+]

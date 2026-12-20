@@ -1,0 +1,17 @@
+//! Integers of any size. `specs/` says what each function gives.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod bytes;
+mod integer;
+mod limbs;
+mod natural;
+mod operators;
+mod power;
+#[cfg(test)]
+mod tests;
+mod text;
+
+pub use integer::BigInt;
+pub use natural::BigUint;

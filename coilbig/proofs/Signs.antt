@@ -1,0 +1,67 @@
+-- Signs under multiplication and division, and in text.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.coilbig.specs.Signed use power, signed
+from Rattle.core.specs.Numbers.Decimal use IsNumeral, IsSigned, ReadsAs, minus
+from RattleIntegers.Integer use magnitude, negative, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.Nat use pow-suc
+from std.Bool use Bool, false, true
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub zero-div : (n : ℕ) → 0 / n ≡ 0
+zero-div n = grind
+
+pub zero-mod : (n : ℕ) → 0 % n ≡ 0
+zero-mod n = grind
+
+pub size-of : (is_negative : Bool) (size : ℕ) → magnitude (signed is_negative size) ≡ size
+size-of false size = refl
+size-of true zero = refl
+size-of true (suc size) = refl
+
+pub minus-times : (x y : ℕ) → negative x *ℤ negative y ≡ pos (x * y)
+minus-times zero zero = refl
+minus-times zero (suc y) = grind only integers
+minus-times (suc x) zero = grind only integers
+minus-times (suc x) (suc y) = refl
+
+pub times-minus : (x y : ℕ) → pos x *ℤ negative y ≡ negative (x * y)
+times-minus x zero = grind only integers
+times-minus x (suc y) = refl
+
+pub power-above : (x n : ℕ) → power (pos x) n ≡ pos (x ^ n)
+power-above x zero = ap pos omega
+power-above x (suc n) = ap (λ it. it *ℤ pos x) (power-above x n) ∙ ap pos (sym (pow-suc x n))
+
+pub power-below : (x n : ℕ)
+    → (n % 2 ≡ 0 → power (negative x) n ≡ pos (x ^ n))
+      × (n % 2 ≡ 1 → power (negative x) n ≡ negative (x ^ n))
+power-below x zero = (λ _. ap pos omega, λ is. absurd (omega only is))
+power-below x (suc n) =
+    let earlier = power-below x n in
+    (λ is.
+        ap (λ it. it *ℤ negative x) (earlier.1 (omega only is))
+        ∙ minus-times (x ^ n) x
+        ∙ ap pos (sym (pow-suc x n)),
+      λ is.
+        ap (λ it. it *ℤ negative x) (earlier.0 (omega only is))
+        ∙ times-minus (x ^ n) x
+        ∙ ap negative (sym (pow-suc x n)))
+
+-- ---- Text
+
+pub minus-first : (rest : List ℕ) (size : ℕ) → ReadsAs (45 ∷ rest) size → ⊥
+minus-first rest size (inl numeral) = omega only numeral.1.0
+minus-first rest size (inr (after, same, _)) = grind only same
+
+pub after-minus : (rest : List ℕ) (size : ℕ) → IsSigned minus (45 ∷ rest) size → IsNumeral rest size
+after-minus rest size (after, same, numeral) = grind only (same, numeral)
+
+pub below : (value : ℤ) (size : ℕ) → value +ℤ pos size ≡ pos 0 → value ≡ negative size
+below value size is = grind only (integers, is)
+
+pub undone : (size : ℕ) → negative size +ℤ pos size ≡ pos 0
+undone size = grind only integers

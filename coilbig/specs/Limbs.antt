@@ -1,0 +1,20 @@
+-- Numbers as limbs of 64 bits, the lowest first. No public contract mentions them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub value : List ℕ → ℕ
+value [] = 0
+value (limb ∷ rest) = limb + 2 ^ 64 * value rest
+
+-- What a 1 counts if that many limbs are below it.
+abbrev pub weight : ℕ → ℕ
+weight zero = 1
+weight (suc n) = 2 ^ 64 * weight n
+
+-- The limb at the top isn't 0.
+abbrev pub IsTrimmed : List ℕ → Type 0
+IsTrimmed limbs = (length limbs ≡ 0) ⊎ (weight (length limbs - 1) ≤ value limbs)

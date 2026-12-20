@@ -1,0 +1,52 @@
+//! Numbers as bytes, the lowest first.
+
+ghost { from Rattle.coilbig.specs.Limbs use value };
+ghost { from Rattle.coilbig.specs.Bytes use IsShort, little };
+
+/// The limbs of the bytes' number.
+pub(crate) fn read(bytes: &[u8]) -> Vec<u64>
+    ensures { value result ≡ little bytes.now }
+{
+    let mut limbs = Vec::new();
+    let mut limb = 0u64;
+    let mut weight = 1u64;
+    for index in 0..bytes.len() {
+        limb += bytes[index] as u64 * weight;
+        if weight < 0x0100_0000_0000_0000 {
+            weight *= 256;
+        } else {
+            limbs.push(limb);
+            limb = 0;
+            weight = 1;
+        }
+    }
+    limbs.push(limb);
+    limbs
+}
+
+/// Appends 8 bytes.
+fn push_bytes(bytes: &mut Vec<u8>, number: u64)
+    ensures length { length bytes.new ≡ length bytes.old + 8 }
+    ensures value { little bytes.new ≡ little bytes.old + 256 ^ length bytes.old * number }
+{
+    let mut rest = number;
+    for _ in 0..8u32 {
+        bytes.push((rest % 256) as u8);
+        rest /= 256;
+    }
+}
+
+/// The fewest bytes that have the limbs' number.
+pub(crate) fn write(limbs: &[u64]) -> Vec<u8>
+    ensures value { little result ≡ value limbs.now }
+    ensures short { IsShort result }
+{
+    let mut bytes = Vec::new();
+    for index in 0..limbs.len() {
+        push_bytes(&mut bytes, limbs[index]);
+    }
+    while !bytes.is_empty() && bytes[bytes.len() - 1] == 0 {
+        bytes.pop();
+    }
+    bytes
+}

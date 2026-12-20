@@ -1,0 +1,12 @@
+-- An integer as a sign and a size.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleIntegers.Integer use negative, pos, ℤ, ◌*ℤ◌
+from std.Bool use Bool, cond
+
+abbrev pub signed : (is_negative : Bool) (size : ℕ) → ℤ
+signed is_negative size = cond is_negative (negative size) (pos size)
+
+abbrev pub power : ℤ → ℕ → ℤ
+power base zero = pos 1
+power base (suc n) = power base n *ℤ base

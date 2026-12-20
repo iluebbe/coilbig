@@ -1,0 +1,205 @@
+//! Integers of any size.
+
+use std::cmp::Ordering;
+use std::lang::rust::native::{Eq, Ord, PartialEq, PartialOrd};
+use std::marker::Model;
+
+use crate::natural::BigUint;
+
+ghost { from Rattle.coilbig.specs.Signed use power, signed };
+ghost { from Rattle.coilbig.specs.Text use ReadsAsInteger };
+ghost { use Rattle.core.specs.Numbers.Decimal as decimal };
+ghost { from Rattle.core.specs.Traits.Cmp use int_cmp, is_eq };
+ghost { from RattleIntegers.Integer use ltb_ℤ, magnitude, neg_ℤ, negative, pos };
+ghost { from RattleIntegers.Integer use ◌%ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌<ℤ◌, ◌≤ℤ◌ };
+
+/// An integer of any size. The contracts see it as that integer.
+#[derive(Drop)]
+pub struct BigInt {
+    is_negative: bool,
+    size: BigUint,
+
+    // So 0 has one form.
+    ghost zero: { size ≡ 0 → is_negative ≡ false },
+}
+
+impl Model for BigInt {
+    ghost Value = { ℤ };
+    ghost BigInt = { λ is_negative size. signed is_negative size };
+}
+
+impl BigInt {
+    /// The integer of this size, below 0 if `is_negative`.
+    pub fn new(is_negative: bool, size: BigUint) -> BigInt
+        ensures { result ≡ signed is_negative size }
+    {
+        BigInt { is_negative: is_negative && !size.is_zero(), size }
+    }
+
+    /// The integer 0.
+    pub fn zero() -> BigInt
+        ensures { result ≡ pos 0 }
+    {
+        BigInt::new(false, BigUint::zero())
+    }
+
+    /// The same integer as a `BigInt`.
+    pub fn from_i64(number: i64) -> BigInt
+        ensures { result ≡ number }
+    {
+        BigInt::new(number < 0, BigUint::from_u64(number.unsigned_abs()))
+    }
+
+    /// The integer as an `i64`, if it fits.
+    pub fn to_i64(&self) -> Option<i64>
+        ensures some { (number : ℤ) → result ≡ Some number → number ≡ self.now }
+        ensures none { result ≡ None → (self.now <ℤ negative (2 ^ 63)) ⊎ (pos (2 ^ 63) ≤ℤ self.now) }
+    {
+        let size = self.size.to_u64()?;
+        if size < 0x8000_0000_0000_0000 {
+            return Some(if self.is_negative { -(size as i64) } else { size as i64 });
+        }
+        if self.is_negative && size == 0x8000_0000_0000_0000 { Some(i64::MIN) } else { None }
+    }
+
+    /// Whether this is below 0.
+    pub fn is_negative(&self) -> bool
+        ensures { result ≡ ltb_ℤ self.now (pos 0) }
+    {
+        self.is_negative
+    }
+
+    /// The integer without its sign.
+    pub fn magnitude(&self) -> &BigUint
+        ensures { result.now ≡ magnitude self.now }
+    {
+        &self.size
+    }
+
+    /// The integer with the other sign.
+    pub fn negated(&self) -> BigInt
+        ensures { result ≡ neg_ℤ self.now }
+    {
+        BigInt::new(!self.is_negative, self.size.clone())
+    }
+
+    fn combined(&self, is_negative: bool, size: &BigUint) -> BigInt
+        ensures { result ≡ self.now +ℤ signed is_negative size.now }
+    {
+        if self.is_negative == is_negative {
+            return BigInt::new(is_negative, self.size.plus(size));
+        }
+        if let Some(rest) = self.size.checked_sub(size) {
+            return BigInt::new(self.is_negative, rest);
+        }
+        match size.checked_sub(&self.size) {
+            Some(rest) => BigInt::new(is_negative, rest),
+            None => BigInt::zero(),
+        }
+    }
+
+    /// The sum.
+    pub fn plus(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ self.now +ℤ other.now }
+    {
+        self.combined(other.is_negative, &other.size)
+    }
+
+    /// The difference.
+    pub fn minus(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ self.now -ℤ other.now }
+    {
+        self.combined(!other.is_negative, &other.size)
+    }
+
+    /// The product.
+    pub fn times(&self, other: &BigInt) -> BigInt
+        ensures { result ≡ self.now *ℤ other.now }
+    {
+        BigInt::new(self.is_negative != other.is_negative, self.size.times(&other.size))
+    }
+
+    /// The quotient, rounded toward 0, and the rest, or `None` if the divisor is 0.
+    pub fn div_rem(&self, divisor: &BigInt) -> Option<(BigInt, BigInt)>
+        ensures some {
+            (quotient rest : ℤ) → result ≡ Some (quotient, rest)
+              → (quotient ≡ self.now /ℤ divisor.now) × (rest ≡ self.now %ℤ divisor.now)
+        }
+        ensures none { result ≡ None → divisor.now ≡ pos 0 }
+    {
+        let (quotient, rest) = self.size.div_rem(&divisor.size)?;
+        Some((
+            BigInt::new(self.is_negative != divisor.is_negative, quotient),
+            BigInt::new(self.is_negative, rest),
+        ))
+    }
+
+    /// The integer to this power.
+    pub fn pow(&self, exponent: u32) -> BigInt
+        ensures { result ≡ power self.now exponent }
+    {
+        BigInt::new(self.is_negative && exponent % 2 == 1, self.size.pow(exponent))
+    }
+
+    /// Reads an integer such as `"-1234"`. A `+` may go before it too.
+    pub fn parse(text: &str) -> Option<BigInt>
+        ensures { (number : ℤ) → result ≡ Some number ↔ ReadsAsInteger text.now number }
+    {
+        match text.as_bytes() {
+            [b'-', digits @ ..] => Some(BigInt::new(true, BigUint::of_digits(digits)?)),
+            _ => Some(BigInt::new(false, BigUint::parse(text)?)),
+        }
+    }
+
+    /// The integer as decimal text, such as `"-1234"`.
+    pub fn to_text(&self) -> String
+        ensures { result ≡ decimal.of_integer self.now }
+    {
+        if !self.is_negative {
+            return self.size.to_text();
+        }
+        let mut text = String::new();
+        text.push('-');
+        text.push_str(self.size.to_text().as_str());
+        text
+    }
+}
+
+impl Clone for BigInt {
+    ghost is_clone = { λ number copy. copy ≡ number };
+
+    fn clone(&self) -> BigInt {
+        BigInt { is_negative: self.is_negative, size: self.size.clone() }
+    }
+}
+
+impl PartialEq for BigInt {
+    ghost eq = { λ x y. is_eq (int_cmp x y) };
+
+    fn eq(&self, other: &BigInt) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for BigInt {}
+
+impl PartialOrd for BigInt {
+    ghost partial_cmp = { λ x y. Some (int_cmp x y) };
+
+    fn partial_cmp(&self, other: &BigInt) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for BigInt {
+    ghost cmp = { int_cmp };
+
+    fn cmp(&self, other: &BigInt) -> Ordering {
+        match (self.is_negative, other.is_negative) {
+            (false, false) => self.size.cmp(&other.size),
+            (true, true) => other.size.cmp(&self.size),
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+        }
+    }
+}

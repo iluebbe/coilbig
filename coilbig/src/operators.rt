@@ -1,0 +1,147 @@
+//! Operators on `&BigUint` and `&BigInt`.
+
+use std::fmt::{self, Display, Formatter};
+use std::ops::{Add, Div, Mul, Neg, Rem, Sub};
+
+use crate::integer::BigInt;
+use crate::natural::BigUint;
+
+ghost { use Rattle.core.specs.Numbers.Decimal as decimal };
+ghost { from Rattle.std.specs.Fmt use exactly };
+ghost { from RattleIntegers.Integer use neg_ℤ, pos, ◌%ℤ◌, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌ };
+
+impl<'a, 'b> Add<&'b BigUint> for &'a BigUint {
+    type Output = BigUint;
+
+    ghost gives = { λ a b result. result ≡ a.now + b.now };
+
+    fn add(self, other: &'b BigUint) -> BigUint {
+        self.plus(other)
+    }
+}
+
+impl<'a, 'b> Sub<&'b BigUint> for &'a BigUint {
+    type Output = BigUint;
+
+    ghost gives = { λ a b result. result + b.now ≡ a.now };
+
+    fn sub(self, other: &'b BigUint) -> BigUint
+        panics_only_if { self.now < other.now }
+    {
+        self.checked_sub(other).expect("the other number is larger")
+    }
+}
+
+impl<'a, 'b> Mul<&'b BigUint> for &'a BigUint {
+    type Output = BigUint;
+
+    ghost gives = { λ a b result. result ≡ a.now * b.now };
+
+    fn mul(self, other: &'b BigUint) -> BigUint {
+        self.times(other)
+    }
+}
+
+impl<'a, 'b> Div<&'b BigUint> for &'a BigUint {
+    type Output = BigUint;
+
+    ghost gives = { λ a b result. result ≡ a.now / b.now };
+
+    fn div(self, other: &'b BigUint) -> BigUint
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.div_rem(other).expect("division by 0").0
+    }
+}
+
+impl<'a, 'b> Rem<&'b BigUint> for &'a BigUint {
+    type Output = BigUint;
+
+    ghost gives = { λ a b result. result ≡ a.now % b.now };
+
+    fn rem(self, other: &'b BigUint) -> BigUint
+        panics_only_if { other.now ≡ 0 }
+    {
+        self.div_rem(other).expect("division by 0").1
+    }
+}
+
+impl Display for BigUint {
+    ghost shows = { λ number. Some (exactly (decimal.of_natural number)) };
+
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(self.to_text().as_str())
+    }
+}
+
+impl<'a, 'b> Add<&'b BigInt> for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ a b result. result ≡ a.now +ℤ b.now };
+
+    fn add(self, other: &'b BigInt) -> BigInt {
+        self.plus(other)
+    }
+}
+
+impl<'a, 'b> Sub<&'b BigInt> for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ a b result. result ≡ a.now -ℤ b.now };
+
+    fn sub(self, other: &'b BigInt) -> BigInt {
+        self.minus(other)
+    }
+}
+
+impl<'a, 'b> Mul<&'b BigInt> for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ a b result. result ≡ a.now *ℤ b.now };
+
+    fn mul(self, other: &'b BigInt) -> BigInt {
+        self.times(other)
+    }
+}
+
+impl<'a, 'b> Div<&'b BigInt> for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ a b result. result ≡ a.now /ℤ b.now };
+
+    fn div(self, other: &'b BigInt) -> BigInt
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_rem(other).expect("division by 0").0
+    }
+}
+
+impl<'a, 'b> Rem<&'b BigInt> for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ a b result. result ≡ a.now %ℤ b.now };
+
+    fn rem(self, other: &'b BigInt) -> BigInt
+        panics_only_if { other.now ≡ pos 0 }
+    {
+        self.div_rem(other).expect("division by 0").1
+    }
+}
+
+impl<'a> Neg for &'a BigInt {
+    type Output = BigInt;
+
+    ghost gives = { λ a result. result ≡ neg_ℤ a.now };
+
+    fn neg(self) -> BigInt {
+        self.negated()
+    }
+}
+
+impl Display for BigInt {
+    ghost shows = { λ number. Some (exactly (decimal.of_integer number)) };
+
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.pad(self.to_text().as_str())
+    }
+}

@@ -1,0 +1,16 @@
+-- Numbers as bytes.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The number of these bytes, the lowest first.
+abbrev pub little : List ℕ → ℕ
+little [] = 0
+little (byte ∷ rest) = byte + 256 * little rest
+
+-- No list of fewer bytes has this number.
+abbrev pub IsShort : List ℕ → Type 0
+IsShort bytes = (length bytes ≡ 0) ⊎ (256 ^ (length bytes - 1) ≤ little bytes)

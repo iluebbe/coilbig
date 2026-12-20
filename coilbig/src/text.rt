@@ -1,0 +1,72 @@
+//! Decimal text of numbers that are limbs.
+
+use crate::limbs::{divide_small, scale, trim};
+
+ghost { from Rattle.coilbig.specs.Limbs use IsTrimmed, value };
+ghost { from Rattle.coilbig.specs.Text use of_digits };
+ghost { use Rattle.core.specs.Numbers.Decimal as decimal };
+
+/// The number of these digits, or `None` if one isn't a digit.
+pub(crate) fn read(text: &[u8]) -> Option<Vec<u64>>
+    ensures some {
+        (limbs : List ℕ) → result ≡ Some limbs
+          → decimal.AreDigits text.now × (value limbs ≡ decimal.value_after 0 text.now)
+    }
+    ensures none { result ≡ None → ¬ decimal.AreDigits text.now }
+{
+    let mut limbs = Vec::new();
+    let mut chunk = 0u64;
+    let mut weight = 1u64;
+    for index in 0..text.len() {
+        let byte = text[index];
+        if byte < b'0' || byte > b'9' {
+            return None;
+        }
+        chunk = chunk * 10 + (byte - b'0') as u64;
+        weight *= 10;
+        if weight > 1_000_000_000_000_000_000 {
+            limbs = scale(&limbs, weight, chunk);
+            chunk = 0;
+            weight = 1;
+        }
+    }
+    Some(scale(&limbs, weight, chunk))
+}
+
+/// Appends 19 digits, the lowest first.
+fn push_digits(digits: &mut Vec<u8>, number: u64)
+    requires digits { decimal.AreDigits digits.old }
+    requires small { number < 10 ^ 19 }
+    ensures digits { decimal.AreDigits digits.new }
+    ensures length { length digits.new ≡ length digits.old + 19 }
+    ensures value { of_digits digits.new ≡ of_digits digits.old + 10 ^ length digits.old * number }
+{
+    let mut rest = number;
+    for _ in 0..19u32 {
+        digits.push(b'0' + (rest % 10) as u8);
+        rest /= 10;
+    }
+}
+
+/// The digits of a number.
+pub(crate) fn write(limbs: &[u64]) -> Vec<u8>
+    requires { IsTrimmed limbs.now }
+    ensures { result ≡ decimal.of_natural (value limbs.now) }
+{
+    let mut digits = Vec::new();
+    let mut left = limbs.to_vec();
+    while !left.is_empty() {
+        let (quotient, rest) = divide_small(&left, 10_000_000_000_000_000_000);
+        left = quotient;
+        trim(&mut left);
+        push_digits(&mut digits, rest);
+    }
+    while !digits.is_empty() && digits[digits.len() - 1] == b'0' {
+        digits.pop();
+    }
+    if digits.is_empty() {
+        digits.push(b'0');
+    }
+    digits.reverse();
+    digits
+}

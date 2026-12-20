@@ -1,0 +1,260 @@
+//! Natural numbers of any size.
+
+use std::cmp::Ordering;
+use std::lang::rust::native::{Eq, Ord, PartialEq, PartialOrd};
+use std::marker::Model;
+
+use crate::{bytes, limbs, text};
+
+ghost { from Rattle.coilbig.specs.Limbs use IsTrimmed, value };
+ghost { from Rattle.coilbig.specs.Bytes use IsShort, little };
+ghost { use Rattle.core.specs.Numbers.Decimal as decimal };
+ghost { from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp };
+ghost { from std.List use reverse };
+
+/// A natural number of any size. The contracts see it as that number.
+#[derive(Drop)]
+pub struct BigUint {
+    limbs: Vec<u64>,
+
+    // So each number has one form.
+    ghost trimmed: { IsTrimmed limbs },
+}
+
+impl Model for BigUint {
+    ghost Value = { ℕ };
+    ghost BigUint = { λ limbs. value limbs };
+}
+
+impl BigUint {
+    /// The number of these limbs, which may have zeros at the top.
+    pub(crate) fn of_limbs(mut limbs: Vec<u64>) -> BigUint
+        ensures { result ≡ value limbs }
+    {
+        limbs::trim(&mut limbs);
+        BigUint { limbs }
+    }
+
+    /// The number 0.
+    pub fn zero() -> BigUint
+        ensures { result ≡ 0 }
+    {
+        BigUint { limbs: Vec::new() }
+    }
+
+    /// The same number as a `BigUint`.
+    pub fn from_u64(number: u64) -> BigUint
+        ensures { result ≡ number }
+    {
+        BigUint::of_limbs(vec![number])
+    }
+
+    /// The same number as a `BigUint`.
+    pub fn from_u128(number: u128) -> BigUint
+        ensures { result ≡ number }
+    {
+        let mut limbs = vec![(number % 0x1_0000_0000_0000_0000) as u64];
+        limbs.push((number / 0x1_0000_0000_0000_0000) as u64);
+        BigUint::of_limbs(limbs)
+    }
+
+    /// The number as a `u64`, if it fits.
+    pub fn to_u64(&self) -> Option<u64>
+        ensures some { (number : ℕ) → result ≡ Some number → number ≡ self.now }
+        ensures none { result ≡ None → 2 ^ 64 ≤ self.now }
+    {
+        match self.limbs.len() {
+            0 => Some(0),
+            1 => Some(self.limbs[0]),
+            _ => None,
+        }
+    }
+
+    /// The number as a `u128`, if it fits.
+    pub fn to_u128(&self) -> Option<u128>
+        ensures some { (number : ℕ) → result ≡ Some number → number ≡ self.now }
+        ensures none { result ≡ None → 2 ^ 128 ≤ self.now }
+    {
+        match self.limbs.len() {
+            0 => Some(0),
+            1 => Some(self.limbs[0] as u128),
+            2 => Some(self.limbs[1] as u128 * 0x1_0000_0000_0000_0000 + self.limbs[0] as u128),
+            _ => None,
+        }
+    }
+
+    /// Whether this is 0.
+    pub fn is_zero(&self) -> bool
+        ensures { result ≡ eqb self.now 0 }
+    {
+        self.limbs.is_empty()
+    }
+
+    /// The sum.
+    pub fn plus(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ self.now + other.now }
+    {
+        if self.limbs.len() < other.limbs.len() {
+            return BigUint::of_limbs(limbs::sum(&other.limbs, &self.limbs));
+        }
+        BigUint::of_limbs(limbs::sum(&self.limbs, &other.limbs))
+    }
+
+    /// The difference, or `None` if the other number is larger.
+    pub fn checked_sub(&self, other: &BigUint) -> Option<BigUint>
+        ensures some { (rest : ℕ) → result ≡ Some rest → rest + other.now ≡ self.now }
+        ensures none { result ≡ None → self.now < other.now }
+    {
+        if self.limbs.len() < other.limbs.len() {
+            return None;
+        }
+        let mut limbs = self.limbs.clone();
+        if limbs::subtract(&mut limbs, &other.limbs) {
+            return None;
+        }
+        Some(BigUint::of_limbs(limbs))
+    }
+
+    /// The product.
+    pub fn times(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ self.now * other.now }
+    {
+        BigUint::of_limbs(limbs::multiply(&self.limbs, &other.limbs))
+    }
+
+    /// The quotient and the rest, or `None` if the divisor is 0.
+    pub fn div_rem(&self, divisor: &BigUint) -> Option<(BigUint, BigUint)>
+        ensures some {
+            (quotient rest : ℕ) → result ≡ Some (quotient, rest)
+              → (self.now ≡ quotient * divisor.now + rest) × rest < divisor.now
+        }
+        ensures none { result ≡ None → divisor.now ≡ 0 }
+    {
+        if divisor.limbs.is_empty() {
+            return None;
+        }
+        let (quotient, rest) = limbs::divide(&self.limbs, &divisor.limbs);
+        Some((BigUint::of_limbs(quotient), BigUint::of_limbs(rest)))
+    }
+
+    /// Half of the number, rounded down, and whether it is odd.
+    pub(crate) fn halved(&self) -> (BigUint, bool)
+        ensures { self.now ≡ 2 * result.0 + cond result.1 1 0 }
+    {
+        let (half, rest) = limbs::divide_small(&self.limbs, 2);
+        (BigUint::of_limbs(half), rest == 1)
+    }
+
+    /// The number times `2 ^ places`.
+    pub fn shifted_up(&self, places: usize) -> BigUint
+        ensures { result ≡ self.now * 2 ^ places }
+    {
+        BigUint::of_limbs(limbs::shift_up(&self.limbs, places))
+    }
+
+    /// The number divided by `2 ^ places`, rounded down.
+    pub fn shifted_down(&self, places: usize) -> BigUint
+        ensures { result ≡ self.now / 2 ^ places }
+    {
+        BigUint::of_limbs(limbs::shift_down(&self.limbs, places))
+    }
+
+    // ---- Text and bytes
+
+    /// Reads a number such as `"1234"`. A `+` may go before it.
+    pub fn parse(text: &str) -> Option<BigUint>
+        ensures { (number : ℕ) → result ≡ Some number ↔ decimal.ReadsAs text.now number }
+    {
+        match text.as_bytes() {
+            [b'+', digits @ ..] => BigUint::of_digits(digits),
+            digits => BigUint::of_digits(digits),
+        }
+    }
+
+    pub(crate) fn of_digits(digits: &[u8]) -> Option<BigUint>
+        ensures { (number : ℕ) → result ≡ Some number ↔ decimal.IsNumeral digits.now number }
+    {
+        if digits.is_empty() {
+            return None;
+        }
+        Some(BigUint::of_limbs(text::read(digits)?))
+    }
+
+    /// The number as decimal text, such as `"1234"`.
+    pub fn to_text(&self) -> String
+        ensures { result ≡ decimal.of_natural self.now }
+    {
+        match String::from_utf8(text::write(&self.limbs)) {
+            Ok(text) => text,
+            Err(_) => String::new(),
+        }
+    }
+
+    /// The number of these bytes, the lowest first.
+    pub fn from_bytes_le(bytes: &[u8]) -> BigUint
+        ensures { result ≡ little bytes.now }
+    {
+        BigUint::of_limbs(bytes::read(bytes))
+    }
+
+    /// The number of these bytes, the highest first.
+    pub fn from_bytes_be(bytes: &[u8]) -> BigUint
+        ensures { result ≡ little (reverse bytes.now) }
+    {
+        let mut bytes = bytes.to_vec();
+        bytes.reverse();
+        BigUint::from_bytes_le(&bytes)
+    }
+
+    /// The fewest bytes that have this number, the lowest first.
+    pub fn to_bytes_le(&self) -> Vec<u8>
+        ensures value { little result ≡ self.now }
+        ensures short { IsShort result }
+    {
+        bytes::write(&self.limbs)
+    }
+
+    /// The fewest bytes that have this number, the highest first.
+    pub fn to_bytes_be(&self) -> Vec<u8>
+        ensures value { little (reverse result) ≡ self.now }
+        ensures short { IsShort (reverse result) }
+    {
+        let mut bytes = self.to_bytes_le();
+        bytes.reverse();
+        bytes
+    }
+}
+
+impl Clone for BigUint {
+    ghost is_clone = { λ number copy. copy ≡ number };
+
+    fn clone(&self) -> BigUint {
+        BigUint { limbs: self.limbs.clone() }
+    }
+}
+
+impl PartialEq for BigUint {
+    ghost eq = { λ x y. is_eq (nat_cmp x y) };
+
+    fn eq(&self, other: &BigUint) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for BigUint {}
+
+impl PartialOrd for BigUint {
+    ghost partial_cmp = { λ x y. Some (nat_cmp x y) };
+
+    fn partial_cmp(&self, other: &BigUint) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for BigUint {
+    ghost cmp = { nat_cmp };
+
+    fn cmp(&self, other: &BigUint) -> Ordering {
+        limbs::compare(&self.limbs, &other.limbs)
+    }
+}

@@ -1,0 +1,60 @@
+//! Powers, and the greatest common divisor.
+
+use crate::natural::BigUint;
+
+ghost { from native.Gcd use gcd };
+
+impl BigUint {
+    /// The number to this power.
+    pub fn pow(&self, exponent: u32) -> BigUint
+        ensures { result ≡ self.now ^ exponent }
+    {
+        let mut product = BigUint::from_u64(1);
+        let mut square = self.clone();
+        let mut left = exponent;
+        while left > 0 {
+            if left % 2 == 1 {
+                product = product.times(&square);
+            }
+            left /= 2;
+            if left > 0 {
+                square = square.times(&square);
+            }
+        }
+        product
+    }
+
+    /// The rest of the number to this power, or `None` if the modulus is 0.
+    ///
+    /// How long this takes depends on the numbers, so don't use it with secrets.
+    pub fn mod_pow(&self, exponent: &BigUint, modulus: &BigUint) -> Option<BigUint>
+        ensures some { (rest : ℕ) → result ≡ Some rest → rest ≡ self.now ^ exponent.now % modulus.now }
+        ensures none { result ≡ None → modulus.now ≡ 0 }
+    {
+        let (_, mut product) = BigUint::from_u64(1).div_rem(modulus)?;
+        let (_, mut square) = self.div_rem(modulus)?;
+        let mut left = exponent.clone();
+        while !left.is_zero() {
+            let (half, bit) = left.halved();
+            if bit {
+                (_, product) = product.times(&square).div_rem(modulus)?;
+            }
+            left = half;
+            (_, square) = square.times(&square).div_rem(modulus)?;
+        }
+        Some(product)
+    }
+
+    /// The greatest number that divides both. It is 0 if both are.
+    pub fn gcd(&self, other: &BigUint) -> BigUint
+        ensures { result ≡ gcd self.now other.now }
+    {
+        let mut a = self.clone();
+        let mut b = other.clone();
+        while let Some((_, rest)) = a.div_rem(&b) {
+            a = b;
+            b = rest;
+        }
+        a
+    }
+}

@@ -1,0 +1,53 @@
+-- The laws of the orders.
+
+from Prim.Native.Nat use ℕ
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+use Rattle.core.specs.Traits.Cmp as cmp
+from RattleIntegers.Integer use ℤ
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+pub natural-impl-Ord-for-BigUint-total : cmp.IsTotalOrder cmp.nat_cmp
+natural-impl-Ord-for-BigUint-total = laws.nat_total
+
+pub natural-impl-Ord-for-BigUint-matches_partial_cmp :
+    (x y : ℕ) → some (cmp.nat_cmp x y) ≡ some (cmp.nat_cmp x y)
+natural-impl-Ord-for-BigUint-matches_partial_cmp _ _ = refl
+
+pub natural-impl-Ord-for-BigUint-matches_eq :
+    (x y : ℕ) → cmp.is_eq (cmp.nat_cmp x y) ≡ cmp.is_eq (cmp.nat_cmp x y)
+natural-impl-Ord-for-BigUint-matches_eq _ _ = refl
+
+pub natural-impl-PartialEq-for-BigUint-laws :
+    cmp.IsPartialEquivalence λ x y. cmp.is_eq (cmp.nat_cmp x y)
+natural-impl-PartialEq-for-BigUint-laws = partial_laws.of_ties laws.nat_total
+
+pub natural-impl-Eq-for-BigUint-laws : cmp.IsEquivalence λ x y. cmp.is_eq (cmp.nat_cmp x y)
+natural-impl-Eq-for-BigUint-laws = laws.ties laws.nat_total
+
+pub natural-impl-PartialOrd-for-BigUint-laws :
+    cmp.IsPartialOrder (λ x y. cmp.is_eq (cmp.nat_cmp x y)) λ x y. some (cmp.nat_cmp x y)
+natural-impl-PartialOrd-for-BigUint-laws = partial_laws.of_total laws.nat_total
+
+pub integer-impl-Ord-for-BigInt-total : cmp.IsTotalOrder cmp.int_cmp
+integer-impl-Ord-for-BigInt-total = laws.int_total
+
+pub integer-impl-Ord-for-BigInt-matches_partial_cmp :
+    (x y : ℤ) → some (cmp.int_cmp x y) ≡ some (cmp.int_cmp x y)
+integer-impl-Ord-for-BigInt-matches_partial_cmp _ _ = refl
+
+pub integer-impl-Ord-for-BigInt-matches_eq :
+    (x y : ℤ) → cmp.is_eq (cmp.int_cmp x y) ≡ cmp.is_eq (cmp.int_cmp x y)
+integer-impl-Ord-for-BigInt-matches_eq _ _ = refl
+
+pub integer-impl-PartialEq-for-BigInt-laws :
+    cmp.IsPartialEquivalence λ x y. cmp.is_eq (cmp.int_cmp x y)
+integer-impl-PartialEq-for-BigInt-laws = partial_laws.of_ties laws.int_total
+
+pub integer-impl-Eq-for-BigInt-laws : cmp.IsEquivalence λ x y. cmp.is_eq (cmp.int_cmp x y)
+integer-impl-Eq-for-BigInt-laws = laws.ties laws.int_total
+
+pub integer-impl-PartialOrd-for-BigInt-laws :
+    cmp.IsPartialOrder (λ x y. cmp.is_eq (cmp.int_cmp x y)) λ x y. some (cmp.int_cmp x y)
+integer-impl-PartialOrd-for-BigInt-laws = partial_laws.of_total laws.int_total

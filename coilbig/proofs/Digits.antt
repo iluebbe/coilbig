@@ -1,0 +1,123 @@
+-- Digits one by one, and that the digits which are written spell the number.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.specs.Text use of_digits
+from Rattle.core.specs.Lemmas.Numbers.Decimal use last_digit
+from Rattle.core.specs.Numbers.Decimal use AreDigits, digit, of_natural, value_after
+from native.Bool use ltb
+from native.List use get_elem?, get_or, length, length-append, take
+from std.Bool use cond, false, true
+from std.List use List, [], reverse, reverse-cons, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub are-push : (digits : List ℕ) (byte : ℕ)
+    → AreDigits digits
+    → 48 ≤ byte
+    → byte ≤ 57
+    → AreDigits (digits ++ [ byte ])
+are-push [] byte are low high = ((low, high), tt)
+are-push (first ∷ digits) byte are low high = (are.0, are-push digits byte are.1 low high)
+
+pub are-take : (digits : List ℕ) (n : ℕ) → AreDigits digits → AreDigits (take n digits)
+are-take digits zero are = tt
+are-take [] (suc n) are = tt
+are-take (first ∷ digits) (suc n) are = (are.0, are-take digits n are.1)
+
+pub digit-at : (digits : List ℕ) (i byte : ℕ)
+    → AreDigits digits
+    → get_elem? digits i ≡ some byte
+    → 48 ≤ byte × byte ≤ 57
+digit-at [] i byte are is = absurd (grind only is)
+digit-at (first ∷ digits) zero byte are is = grind only (are.0, is)
+digit-at (first ∷ digits) (suc i) byte are is = digit-at digits i byte are.1 is
+
+pub take-push : (list : List ℕ) (i item : ℕ)
+    → get_elem? list i ≡ some item
+    → take (suc i) list ≡ take i list ++ [ item ]
+take-push [] i item is = absurd (grind only is)
+take-push (first ∷ list) zero item is = grind only is
+take-push (first ∷ list) (suc i) item is = ap (λ it. first ∷ it) (take-push list i item is)
+
+pub value_after-push : (earlier : ℕ) (digits : List ℕ) (byte : ℕ)
+    → value_after earlier (digits ++ [ byte ]) ≡ value_after earlier digits * 10 + (byte - 48)
+value_after-push earlier [] byte = refl
+value_after-push earlier (first ∷ digits) byte =
+    value_after-push (earlier * 10 + (first - 48)) digits byte
+
+pub of_digits-push : (digits : List ℕ) (byte : ℕ)
+    → of_digits (digits ++ [ byte ]) ≡ of_digits digits + 10 ^ length digits * (byte - 48)
+of_digits-push [] byte = omega
+of_digits-push (first ∷ digits) byte = omega only (of_digits-push digits byte)
+
+pub of_digits-top : (digits : List ℕ) (n : ℕ)
+    → length digits ≡ suc n
+    → of_digits digits ≡ of_digits (take n digits) + 10 ^ n * (get_or digits n 0 - 48)
+of_digits-top [] n long = absurd (omega only long)
+of_digits-top [ first ] zero long = omega
+of_digits-top (first ∷ next ∷ digits) zero long = absurd (omega only long)
+of_digits-top (first ∷ digits) (suc n) long = omega only (of_digits-top digits n (omega only long))
+
+pub digit-out : (digits : List ℕ) (rest j start : ℕ)
+    → j < 19
+    → AreDigits digits
+    → of_digits digits + 10 ^ length digits * rest ≡ start
+    → rest < 10 ^ (19 - j)
+    → AreDigits (digits ++ [ 48 + rest % 10 ])
+      × (of_digits (digits ++ [ 48 + rest % 10 ])
+            + 10 ^ length (digits ++ [ 48 + rest % 10 ]) * (rest / 10)
+          ≡ start)
+      × rest / 10 < 10 ^ (19 - suc j)
+digit-out digits rest j start less are now small =
+    let long : length (digits ++ [ 48 + rest % 10 ]) ≡ suc (length digits) =
+      omega only (length-append digits [ 48 + rest % 10 ]) in
+    let digit-is : 48 + rest % 10 - 48 ≡ rest % 10 = omega in
+    let parts : rest ≡ rest % 10 + 10 * (rest / 10) = omega in
+    let room : 19 - j ≡ suc (19 - suc j) = omega only less in
+    (are-push digits (48 + rest % 10) are omega omega,
+      omega only (of_digits-push digits (48 + rest % 10), now,
+        ap (λ it. 10 ^ length digits * it) digit-is, ap (λ it. 10 ^ length digits * it) parts,
+        ap (λ it. 10 ^ it * (rest / 10)) long),
+      omega only (small, ap (λ it. 10 ^ it) room, parts))
+
+some-number : (digits : List ℕ) (n : ℕ)
+    → AreDigits digits
+    → length digits ≡ suc n
+    → get_or digits n 0 ≢ 48
+    → 1 ≤ of_digits digits
+some-number [] n are long top = absurd (omega only long)
+some-number (first ∷ digits) zero are long top = omega only (are.0, top)
+some-number (first ∷ digits) (suc n) are long top =
+    omega only (some-number digits n are.1 (omega only long) top)
+
+-- Digits whose highest isn't 0 are the ones of their number.
+pub spelled : (digits : List ℕ) (n : ℕ)
+    → AreDigits digits
+    → length digits ≡ suc n
+    → get_or digits n 0 ≢ 48
+    → reverse digits ≡ of_natural (of_digits digits)
+spelled [] n are long top = absurd (omega only long)
+spelled (first ∷ next ∷ digits) zero are long top = absurd (omega only long)
+spelled [ first ] (suc n) are long top = absurd (omega only long)
+spelled [ first ] zero are long top =
+    let n = of_digits [ first ] in
+    let is : digit (n % 10) ≡ first = omega only are.0 in
+    let small : ltb n 10 ≡ true = grind only are.0 in
+    sym (
+      last_digit n
+      ∙ ap (λ it. cond it [] (of_natural (n / 10)) ++ [ digit (n % 10) ]) small
+      ∙ ap (λ it. [ it ]) is)
+spelled (first ∷ next ∷ digits) (suc n) are long top =
+    let some = some-number (next ∷ digits) n are.1 (omega only long) top in
+    let number = of_digits (first ∷ next ∷ digits) in
+    let front : number / 10 ≡ of_digits (next ∷ digits) = omega only are.0 in
+    let is : digit (number % 10) ≡ first = omega only are.0 in
+    let large : ltb number 10 ≡ false = grind only some in
+    reverse-cons first (next ∷ digits)
+    ∙ ap (λ it. it ++ [ first ])
+        (spelled (next ∷ digits) n are.1 (omega only long) top ∙ ap of_natural (sym front))
+    ∙ sym (
+        last_digit number
+        ∙ ap (λ it. cond it [] (of_natural (number / 10)) ++ [ digit (number % 10) ]) large
+        ∙ ap (λ it. of_natural (number / 10) ++ [ it ]) is)

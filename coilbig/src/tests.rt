@@ -1,0 +1,115 @@
+//! Known values, and the edges where a limb is full.
+
+use crate::{BigInt, BigUint};
+
+#[partial]
+fn natural(text: &str) -> BigUint {
+    BigUint::parse(text).unwrap()
+}
+
+#[partial]
+fn integer(text: &str) -> BigInt {
+    BigInt::parse(text).unwrap()
+}
+
+#[test]
+#[partial]
+fn factorial() {
+    let mut product = BigUint::from_u64(1);
+    for factor in 1..31u64 {
+        product = &product * &BigUint::from_u64(factor);
+    }
+    assert!(product.to_text() == "265252859812191058636308480000000");
+    for factor in 1..31u64 {
+        product = &product / &BigUint::from_u64(factor);
+    }
+    assert!(product == BigUint::from_u64(1));
+}
+
+#[test]
+#[partial]
+fn full_limbs() {
+    let most = BigUint::from_u64(u64::MAX);
+    let one = BigUint::from_u64(1);
+    let next = &most + &one;
+    assert!(next.to_text() == "18446744073709551616" && next.to_u64().is_none());
+    assert!(next.to_u128() == Some(0x1_0000_0000_0000_0000));
+    assert!(&next - &one == most && most.to_u64() == Some(u64::MAX));
+    assert!(one.checked_sub(&next).is_none());
+    assert!((&most * &most).to_text() == "340282366920938463426481119284349108225");
+    assert!(BigUint::from_u128(u128::MAX) == &next.pow(2) - &one);
+}
+
+#[test]
+#[partial]
+fn zero_has_one_form() {
+    let zero = BigUint::zero();
+    assert!(zero.is_zero() && zero == BigUint::from_u64(0) && zero.to_text() == "0");
+    assert!(zero.to_bytes_le().is_empty() && BigUint::from_bytes_be(&[0, 0]) == zero);
+    assert!(zero.div_rem(&zero).is_none() && zero.mod_pow(&zero, &zero).is_none());
+    assert!(zero.pow(0) == BigUint::from_u64(1));
+    assert!(integer("-0") == BigInt::zero() && !integer("-0").is_negative());
+}
+
+#[test]
+#[partial]
+fn division_rounds_toward_zero() {
+    let cases = [("7", "2", "3", "1"), ("-7", "2", "-3", "-1"), ("7", "-2", "-3", "1"), ("-7", "-2", "3", "-1")];
+    for index in 0..cases.len() {
+        let (a, b, quotient, rest) = cases[index];
+        assert!(&integer(a) / &integer(b) == integer(quotient));
+        assert!(&integer(a) % &integer(b) == integer(rest));
+    }
+    assert!(integer("1").div_rem(&BigInt::zero()).is_none());
+}
+
+#[test]
+#[partial]
+fn signs() {
+    let (low, high) = (integer("-18446744073709551616"), integer("+18446744073709551615"));
+    assert!(low < high && high > low && low != high);
+    assert!(integer("-2") < integer("-1") && integer("-1") < integer("0"));
+    assert!((&low + &high).to_text() == "-1" && (&high + &low).to_text() == "-1");
+    assert!(-&low == integer("18446744073709551616"));
+    assert!(integer("-3").pow(3) == integer("-27") && integer("-3").pow(4) == integer("81"));
+    assert!(BigInt::from_i64(i64::MIN).to_text() == "-9223372036854775808");
+    assert!(BigInt::from_i64(i64::MIN).to_i64() == Some(i64::MIN));
+    assert!((-&BigInt::from_i64(i64::MIN)).to_i64().is_none());
+}
+
+#[test]
+#[partial]
+fn text() {
+    assert!(natural("+0012345678901234567890123").to_text() == "12345678901234567890123");
+    assert!(format!("{:>6}|{}", integer("-42"), natural("7")) == "   -42|7");
+    let wrong = ["", "+", "-", "1a", "--1", "+-1", " 1", "1_000", "0x10"];
+    for index in 0..wrong.len() {
+        assert!(BigInt::parse(wrong[index]).is_none() && BigUint::parse(wrong[index]).is_none());
+    }
+    assert!(BigUint::parse("-1").is_none());
+}
+
+#[test]
+#[partial]
+fn bytes_and_shifts() {
+    let number = BigUint::from_bytes_be(&[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert!(number == BigUint::from_bytes_le(&[9, 8, 7, 6, 5, 4, 3, 2, 1, 0]));
+    assert!(number.to_bytes_be().as_slice() == [1, 2, 3, 4, 5, 6, 7, 8, 9].as_slice());
+    assert!(number.shifted_up(129).shifted_down(129) == number && number.shifted_down(72).is_zero());
+    assert!(number.shifted_up(64) == &number * &BigUint::from_u128(0x1_0000_0000_0000_0000));
+}
+
+#[test]
+#[partial]
+fn modular() {
+    // A key of RSA with the primes 61 and 53.
+    let (modulus, open, secret) = (BigUint::from_u64(3233), BigUint::from_u64(17), BigUint::from_u64(413));
+    let message = BigUint::from_u64(65);
+    let locked = message.mod_pow(&open, &modulus).unwrap();
+    assert!(locked == BigUint::from_u64(2790));
+    assert!(locked.mod_pow(&secret, &modulus).unwrap() == message);
+    // By Fermat's little theorem, with the prime 2 ^ 127 - 1.
+    let prime = &BigUint::from_u64(2).pow(127) - &BigUint::from_u64(1);
+    assert!(message.mod_pow(&(&prime - &BigUint::from_u64(1)), &prime).unwrap() == BigUint::from_u64(1));
+    assert!(natural("1000000000000000000000").gcd(&natural("350")) == BigUint::from_u64(50));
+}

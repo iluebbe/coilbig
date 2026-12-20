@@ -1,0 +1,677 @@
+-- The goals of `BigUint` that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod NumberGoals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.crate.needs use
+    bytes-push_bytes-loop-rest-preserved-goal, bytes-read-loop-index-init-goal,
+    bytes-read-loop-index-preserved-goal, bytes-read-returns-goal, bytes-write-loop-bytes-init-goal,
+    bytes-write-loop-bytes-preserved-goal, bytes-write-loop-index-preserved-goal,
+    bytes-write-returns-clause-short-goal, limbs-shift_down-divide_small-requires-goal,
+    limbs-shift_down-returns-goal, limbs-shift_down-returns-then-skipped-len-goal,
+    limbs-shift_up-returns-goal, limbs-sum-returns-goal,
+    natural-impl-BigUint-checked_sub-returns-then-len-len-clause-none-goal,
+    natural-impl-BigUint-checked_sub-returns-then-subtract-clause-none-goal,
+    natural-impl-BigUint-is_zero-returns-goal,
+    natural-impl-BigUint-to_bytes_be-returns-clause-short-goal,
+    natural-impl-BigUint-to_bytes_be-returns-goal, natural-impl-BigUint-to_text-returns-goal,
+    natural-impl-BigUint-to_u128-returns-clause-none-goal,
+    natural-impl-BigUint-to_u64-returns-clause-none-goal,
+    power-impl-BigUint-gcd-loop-a-preserved-goal, power-impl-BigUint-gcd-returns-goal,
+    power-impl-BigUint-mod_pow-loop-left-init-goal,
+    power-impl-BigUint-mod_pow-loop-left-preserved-goal,
+    power-impl-BigUint-mod_pow-returns-clause-some-goal,
+    power-impl-BigUint-pow-loop-left-preserved-goal, power-impl-BigUint-pow-returns-goal,
+    text-push_digits-loop-rest-preserved-goal, text-read-loop-index-preserved-goal,
+    text-read-returns-clause-some-goal, text-read-returns-then-byte-gt57-clause-none-goal,
+    text-write-loop-digits-preserved-goal, text-write-loop-left-preserved-goal,
+    text-write-loop-left-smaller-goal, text-write-returns-goal
+from Rattle.coilbig.crate.proofs.ByteLaws use
+    byte-last, byte-more, byte-out, little-top, short, weight-in-bytes
+from Rattle.coilbig.crate.proofs.Digits use
+    are-push, are-take, digit-at, digit-out, of_digits-top, spelled, take-push, value_after-push
+from Rattle.coilbig.crate.proofs.PowerLaws use
+    gcd-end, gcd-next, mod-next, pow-next, rest-is, rests-enough
+from Rattle.coilbig.crate.proofs.StepLaws use
+    all-shifted, at-least, shift-is, shifted-down, shifted-up
+from Rattle.coilbig.crate.proofs.ValueLaws use
+    get-of-found, limbs-of-items, shorter, value-push, value-small, value-take-next
+from Rattle.coilbig.specs.Bytes use IsShort, little
+from Rattle.coilbig.specs.Limbs use IsTrimmed, value, weight
+from Rattle.coilbig.specs.Text use of_digits
+from Rattle.core.specs.Lemmas.Numbers.Decimal use is_numeral
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.core.specs.Numbers.Decimal use AreDigits, of_natural, value_after
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Traits.Clone use all_equal
+from RattleLanguage.Target use address_space
+from native.Bool use eqb
+from native.Gcd use gcd
+from native.List use drop, get_or, length, length-append, replicate, take, take_of_length-le
+from native.Nat use mod-eq_of_lt, one-le-pow
+from std.Bool use cond
+from std.List use List, [], reverse, reverse-reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+counts-on : (counter end size : ℕ)
+    → counter < end
+    → end < size
+    → size ≡ 2 ^ 64
+    → (counter + 1) % size ≡ suc counter
+counts-on counter end size less fits is =
+    subst (λ it. (counter + 1) % it ≡ suc counter) (sym is) (omega only (less, fits, is))
+
+-- ---- Limbs
+
+pub limbs-sum-returns : limbs-sum-returns-goal {𝓁}
+limbs-sum-returns known =
+    let longer = known.args.longer.now in
+    let new = known.borrow-deref_mut.new in
+    let carry : ℕ = cond known.add-carry.result 1 0 in
+    let start : known.deref_mut.result.old ≡ longer =
+      known.deref_mut.ensures.before
+      ∙ all_equal (λ _ _ same. same) longer known.to_vec-limbs.result
+          known.to_vec-limbs.ensures.value in
+    let end : known.deref_mut.result.new ≡ new = known.deref_mut.ensures.after in
+    let sum : value new + weight (length longer) * carry
+        ≡ value longer + value known.args.shorter.now =
+      grind only (known.add-carry.ensures.sum, start, end) in
+    let long : length new ≡ length longer =
+      grind only (known.add-carry.ensures.length, start, end) in
+    let pushed : known.borrow-push.new ≡ new ++ [ carry ] = grind only known.push.ensures.value in
+    ap value pushed ∙ omega only (value-push new carry, sum, ap (λ n. weight n * carry) long)
+
+pub limbs-shift_up-returns : limbs-shift_up-returns-goal {𝓁}
+limbs-shift_up-returns known =
+    let limbs = known.args.limbs.now in
+    let places = known.args.places in
+    let scaled = known.scale.result in
+    let all : known.borrow-append-2.new ≡ replicate (places / 64) 0 ++ scaled =
+      known.append.ensures.elements
+      ∙ ap (λ it. it ++ scaled) known.vec!from_zero-shifted.ensures.elements in
+    ap value all
+    ∙ shifted-up limbs scaled places
+        (known.scale.ensures.value ∙ ap (λ it. value limbs * it + 0) (shift-is places))
+
+pub limbs-shift_down-returns-then-skipped-len : limbs-shift_down-returns-then-skipped-len-goal {𝓁}
+limbs-shift_down-returns-then-skipped-len known =
+    let limbs = known.args.limbs.now in
+    ap value known.new.ensures.value
+    ∙ sym (
+        all-shifted limbs known.args.places (limbs-of-items limbs known.ranges.limbs-items)
+          (omega only (known.if-skipped-len.is, known.skipped.is, known.len.ensures.value)))
+
+pub limbs-shift_down-divide_small-requires : limbs-shift_down-divide_small-requires-goal {𝓁}
+limbs-shift_down-divide_small-requires known =
+    omega only (shift-is known.args.places, one-le-pow (known.args.places % 64) 2 omega)
+
+pub limbs-shift_down-returns : limbs-shift_down-returns-goal {𝓁}
+limbs-shift_down-returns known =
+    let limbs = known.args.limbs.now in
+    let places = known.args.places in
+    let quotient = value known.divide_small.result.0 in
+    let rest = known.divide_small.result.1 in
+    let part : known.split_at-rest.result.1.now ≡ drop (places / 64) limbs =
+      known.split_at-rest.ensures.rest ∙ ap (λ n. drop n limbs) known.skipped.is in
+    sym (
+      shifted-down limbs places quotient rest (limbs-of-items limbs known.ranges.limbs-items)
+        (ap value (sym part)
+          ∙ known.divide_small.ensures.value
+          ∙ ap (λ it. quotient * it + rest) (shift-is places))
+        (omega only (known.divide_small.ensures.rest, shift-is places)))
+
+-- ---- `BigUint`
+
+pub natural-impl-BigUint-to_u64-returns-clause-none :
+    natural-impl-BigUint-to_u64-returns-clause-none-goal {𝓁}
+natural-impl-BigUint-to_u64-returns-clause-none known none = elim known.match-len.branch [
+  | inl way ↦ absurd (grind only (way.value-is, none))
+  | inr (inl way) ↦ absurd (grind only (way.value-is, none))
+  | inr (inr way) ↦
+      let limbs = known.fields_of-self.limbs in
+      omega only (known.fields_of-self.is,
+        at-least limbs 1 known.invariant_of-self.trimmed
+          (omega only (known.len.ensures.value, way.in_default.is.0, way.in_default.is.1.0)))
+]
+
+pub natural-impl-BigUint-to_u128-returns-clause-none :
+    natural-impl-BigUint-to_u128-returns-clause-none-goal {𝓁}
+natural-impl-BigUint-to_u128-returns-clause-none known none = elim known.match-len.branch [
+  | inl way ↦ absurd (grind only (way.value-is, none))
+  | inr (inl way) ↦ absurd (grind only (way.value-is, none))
+  | inr (inr (inl way)) ↦ absurd (grind only (way.value-is, none))
+  | inr (inr (inr way)) ↦
+      let limbs = known.fields_of-self.limbs in
+      omega only (known.fields_of-self.is,
+        at-least limbs 2 known.invariant_of-self.trimmed (
+          omega only (known.len.ensures.value, way.in_default.is.0, way.in_default.is.1.0,
+            way.in_default.is.1.1.0)))
+]
+
+is-zero : (limbs : List ℕ) → IsTrimmed limbs → eqb (length limbs) 0 ≡ eqb (value limbs) 0
+is-zero [] trimmed = refl
+is-zero (limb ∷ rest) trimmed =
+    let more : 1 ≤ value (limb ∷ rest) = at-least (limb ∷ rest) 0 trimmed omega in
+    let long : 1 ≤ length (limb ∷ rest) = omega in grind only (more, long)
+
+pub natural-impl-BigUint-is_zero-returns : natural-impl-BigUint-is_zero-returns-goal {𝓁}
+natural-impl-BigUint-is_zero-returns known =
+    known.is_empty.ensures.value
+    ∙ is-zero known.fields_of-self.limbs known.invariant_of-self.trimmed
+    ∙ ap (λ it. eqb it 0) (sym known.fields_of-self.is)
+
+pub natural-impl-BigUint-checked_sub-returns-then-len-len-clause-none :
+    natural-impl-BigUint-checked_sub-returns-then-len-len-clause-none-goal {𝓁}
+natural-impl-BigUint-checked_sub-returns-then-len-len-clause-none known none =
+    let a = known.fields_of-self.limbs in
+    let b = known.fields_of-other.limbs in
+    omega only (known.fields_of-self.is, known.fields_of-other.is,
+      shorter a b (limbs-of-items a known.ranges-fields_of-self.self-limbs-facts.1)
+        known.invariant_of-other.trimmed
+        (omega only (known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value)))
+
+pub natural-impl-BigUint-checked_sub-returns-then-subtract-clause-none :
+    natural-impl-BigUint-checked_sub-returns-then-subtract-clause-none-goal {𝓁}
+natural-impl-BigUint-checked_sub-returns-then-subtract-clause-none known none =
+    let a = known.fields_of-self.limbs in
+    let b = known.fields_of-other.limbs in
+    let new = known.borrow-deref_mut.new in
+    let start : known.deref_mut.result.old ≡ a =
+      known.deref_mut.ensures.before
+      ∙ all_equal (λ _ _ same. same) a known.clone-limbs.result known.clone-limbs.ensures.value in
+    let end : known.deref_mut.result.new ≡ new = known.deref_mut.ensures.after in
+    let other : known.deref.result.now ≡ b = known.deref.ensures.value in
+    let difference : value new + value b ≡ value a + weight (length a) * 1 =
+      grind only (known.subtract.ensures.difference, start, end, other, known.if-subtract.is) in
+    let long : length new ≡ length a = grind only (known.subtract.ensures.length, start, end) in
+    omega only (known.fields_of-self.is, known.fields_of-other.is, difference, ap weight long,
+      value-small new (limbs-of-items new known.ranges-returned-limbs.limbs-facts.1))
+
+digits-fine : (text : List ℕ) → AreDigits text → IsUtf8 text
+digits-fine text are =
+    utf8_of_ascii text λ i byte inside is. omega only (digit-at text i byte are is)
+
+pub natural-impl-BigUint-to_text-returns : natural-impl-BigUint-to_text-returns-goal {𝓁}
+natural-impl-BigUint-to_text-returns known =
+    let number = known.args.self.now in
+    let written : known.write.result ≡ of_natural number =
+      grind only (known.write.ensures.value, known.deref.ensures.value, known.fields_of-self.is) in
+    let fine : IsUtf8 known.write.result =
+      subst IsUtf8 (sym written) (digits-fine (of_natural number) (is_numeral number).1) in
+    elim known.match-from_utf8.branch [
+      | inl way ↦ grind only (way.value-2-is, way.in-Ok.is, known.from_utf8.ensures.value, written)
+      | inr way ↦ absurd (grind only (way.in-Err.is, known.from_utf8.ensures.value, fine))
+    ]
+
+turned :
+    (bytes from to new : List ℕ) → from ≡ bytes → to ≡ new → to ≡ reverse from → reverse new ≡ bytes
+turned bytes from to new from-is to-is is =
+    ap reverse (sym to-is ∙ is ∙ ap reverse from-is) ∙ reverse-reverse bytes
+
+pub natural-impl-BigUint-to_bytes_be-returns : natural-impl-BigUint-to_bytes_be-returns-goal {𝓁}
+natural-impl-BigUint-to_bytes_be-returns known =
+    ap little (
+      turned known.to_bytes_le-bytes.result known.deref_mut.result.old known.deref_mut.result.new
+        known.borrow-deref_mut.new known.deref_mut.ensures.before known.deref_mut.ensures.after
+        known.reverse.ensures.value)
+    ∙ known.to_bytes_le-bytes.ensures.value
+
+pub natural-impl-BigUint-to_bytes_be-returns-clause-short :
+    natural-impl-BigUint-to_bytes_be-returns-clause-short-goal {𝓁}
+natural-impl-BigUint-to_bytes_be-returns-clause-short known =
+    subst IsShort
+      (sym (
+        turned known.to_bytes_le-bytes.result known.deref_mut.result.old known.deref_mut.result.new
+          known.borrow-deref_mut.new known.deref_mut.ensures.before known.deref_mut.ensures.after
+          known.reverse.ensures.value))
+      known.to_bytes_le-bytes.ensures.short
+
+-- ---- Powers
+
+first-power : (n : ℕ) → n ^ 1 ≡ n
+first-power n = omega
+
+no-power : (n : ℕ) → n ^ 0 ≡ 1
+no-power n = omega
+
+pub power-impl-BigUint-pow-loop-left-preserved : power-impl-BigUint-pow-loop-left-preserved-goal {𝓁}
+power-impl-BigUint-pow-loop-left-preserved known =
+    let product = known.loop-left.product in
+    let square = known.loop-left.square in
+    let left = known.loop-left.left in
+    let half = known.left.result in
+    let bit = left % 2 in
+    let parts : left ≡ 2 * half + bit = omega only known.left.is in
+    let product-is : known.if-left-eq1.product ≡ product * square ^ bit =
+      elim known.if-left-eq1.branch [
+        | inl way ↦
+            let one : square ^ bit ≡ square = ap (λ it. square ^ it) way.if-left-eq1.is ∙ omega in
+            way.product-is ∙ way.times-product.ensures.value ∙ ap (λ it. product * it) (sym one)
+        | inr way ↦
+            let nothing : bit ≡ 0 = omega only way.if-left-eq1.is in
+            let one : square ^ bit ≡ 1 = ap (λ it. square ^ it) nothing ∙ omega in
+            omega only (way.product-is, ap (λ it. product * it) one)
+      ] in
+    let square-is : (known.if-left-gt0.square ≡ square * square) ⊎ (half ≡ 0) =
+      elim known.if-left-gt0.branch [
+        | inl way ↦ inl (way.square-is ∙ way.times-square.ensures.value)
+        | inr way ↦ inr (omega only way.if-left-gt0.is)
+      ] in
+    pow-next product square left half bit known.if-left-eq1.product known.if-left-gt0.square parts
+      product-is square-is
+    ∙ known.loop-left.invariant
+
+pub power-impl-BigUint-pow-returns : power-impl-BigUint-pow-returns-goal {𝓁}
+power-impl-BigUint-pow-returns known =
+    let nothing : known.loop-left.left ≡ 0 = omega only known.loop-left-test.is in
+    omega only (known.loop-left.invariant,
+      ap (λ it. known.loop-left.product * known.loop-left.square ^ it) nothing)
+
+pub power-impl-BigUint-mod_pow-loop-left-init : power-impl-BigUint-mod_pow-loop-left-init-goal {𝓁}
+power-impl-BigUint-mod_pow-loop-left-init known =
+    let base = known.args.self.now in
+    let exponent = known.args.exponent.now in
+    let modulus = known.args.modulus.now in
+    let one = known.in_ok-product.field-0 in
+    let first = known.in_ok-square.field-0 in
+    let one-parts = known.div_rem-product.ensures.some one.0 one.1 known.in_ok-product.is in
+    let first-parts = known.div_rem-square.ensures.some first.0 first.1 known.in_ok-square.is in
+    let one-is : one.1 ≡ 1 % modulus =
+      rest-is 1 one.0 modulus one.1 (sym known.from_u64.ensures.value ∙ one-parts.0) one-parts.1 in
+    let first-is : first.1 ≡ base % modulus =
+      rest-is base first.0 modulus first.1 first-parts.0 first-parts.1 in
+    (one-parts.1,
+      ap (λ it. one.1 * first.1 ^ it % modulus) known.clone-left.ensures.value
+        ∙ ap (λ it. it * first.1 ^ exponent % modulus) one-is
+        ∙ ap (λ it. 1 % modulus * it ^ exponent % modulus) first-is
+        ∙ rests-enough 1 base exponent modulus
+        ∙ ap (λ it. it % modulus) omega)
+
+pub power-impl-BigUint-mod_pow-loop-left-preserved :
+    power-impl-BigUint-mod_pow-loop-left-preserved-goal {𝓁}
+power-impl-BigUint-mod_pow-loop-left-preserved known =
+    let modulus = known.args.modulus.now in
+    let product = known.loop-left.product in
+    let square = known.loop-left.square in
+    let left = known.loop-left.left in
+    let half = known.halved-half.result.0 in
+    let bit : ℕ = cond known.halved-half.result.1 1 0 in
+    let next = known.in_ok-square-2.field-0 in
+    let next-parts = known.div_rem-square-2.ensures.some next.0 next.1 known.in_ok-square-2.is in
+    let square-is : next.1 ≡ square * square % modulus =
+      rest-is (square * square) next.0 modulus next.1
+        (sym known.times-2.ensures.value ∙ next-parts.0) next-parts.1 in
+    let product-is : (known.if-bit.product ≡ product * square ^ bit % modulus)
+        × known.if-bit.product < modulus =
+      elim known.if-bit.branch [
+        | inl way ↦
+            let it = way.in_ok-product-2.field-0 in
+            let parts =
+              way.div_rem-product-then-bit.ensures.some it.0 it.1 way.in_ok-product-2.is in
+            let one : square ^ bit ≡ square =
+              ap (λ it. square ^ cond it 1 0) way.if-bit.is ∙ first-power square in
+            (way.product-is
+                ∙ rest-is (product * square) it.0 modulus it.1
+                    (sym way.times.ensures.value ∙ parts.0) parts.1
+                ∙ ap (λ it. product * it % modulus) (sym one),
+              omega only (way.product-is, parts.1))
+        | inr way ↦
+            let one : square ^ bit ≡ 1 =
+              ap (λ it. square ^ cond it 1 0) way.if-bit.is ∙ no-power square in
+            let same : product * square ^ bit ≡ product =
+              omega only (ap (λ it. product * it) one) in
+            (way.product-is
+                ∙ sym (ap (λ it. it % modulus) same ∙ mod-eq_of_lt known.loop-left.invariant.0),
+              omega only (way.product-is, known.loop-left.invariant.0))
+      ] in
+    (product-is.1,
+      mod-next product square left half bit known.if-bit.product next.1 modulus
+          known.halved-half.ensures.value product-is.0 square-is
+        ∙ known.loop-left.invariant.1)
+
+pub power-impl-BigUint-mod_pow-returns-clause-some :
+    power-impl-BigUint-mod_pow-returns-clause-some-goal {𝓁}
+power-impl-BigUint-mod_pow-returns-clause-some known rest is =
+    let modulus = known.args.modulus.now in
+    let product = known.loop-left.product in
+    let square = known.loop-left.square in
+    let nothing : known.loop-left.left ≡ 0 =
+      grind only (known.loop-left-test.is, known.is_zero.ensures.value) in
+    let same : product * square ^ known.loop-left.left ≡ product =
+      ap (λ it. product * square ^ it) nothing ∙ omega in
+    let rest-product : rest ≡ product = grind only is in
+    rest-product
+    ∙ sym (mod-eq_of_lt known.loop-left.invariant.0)
+    ∙ ap (λ it. it % modulus) (sym same)
+    ∙ known.loop-left.invariant.1
+
+pub power-impl-BigUint-gcd-loop-a-preserved : power-impl-BigUint-gcd-loop-a-preserved-goal {𝓁}
+power-impl-BigUint-gcd-loop-a-preserved known =
+    let it = known.in-Some.field-0 in
+    let parts = known.div_rem.ensures.some it.0 it.1 known.in-Some.is in
+    gcd-next known.loop-a.a known.loop-a.b it.1
+      (rest-is known.loop-a.a it.0 known.loop-a.b it.1 parts.0 parts.1)
+    ∙ known.loop-a.invariant
+
+pub power-impl-BigUint-gcd-returns : power-impl-BigUint-gcd-returns-goal {𝓁}
+power-impl-BigUint-gcd-returns known =
+    sym (gcd-end known.loop-a.a)
+    ∙ ap (λ it. gcd known.loop-a.a it) (sym (known.div_rem.ensures.none known.in-None.is))
+    ∙ known.loop-a.invariant
+
+-- ---- Bytes
+
+pub bytes-push_bytes-loop-rest-preserved : bytes-push_bytes-loop-rest-preserved-goal {𝓁}
+bytes-push_bytes-loop-rest-preserved known =
+    let bytes = known.loop-rest.bytes in
+    let rest = known.loop-rest.rest in
+    let j = known.loop-rest.for-counter in
+    let next : (j + 1) % 2 ^ 32 ≡ suc j = omega only known.loop-rest-test.is in
+    let more =
+      byte-out bytes rest j
+        (little known.args.bytes.old + 256 ^ length known.args.bytes.old * known.args.number)
+        known.loop-rest-test.is known.loop-rest.invariant.2 known.loop-rest.invariant.3 in
+    let pushed : known.borrow-push.new ≡ bytes ++ [ rest % 256 ] = known.push.ensures.value in
+    (omega only (next, known.loop-rest-test.is),
+      ap length pushed
+        ∙ omega only (length-append bytes [ rest % 256 ], known.loop-rest.invariant.1, next),
+      omega only (more.0, ap little pushed, ap (λ it. 256 ^ length it * known.rest.result) pushed,
+        ap (λ it. 256 ^ length (bytes ++ [ rest % 256 ]) * it) known.rest.is),
+      omega only (more.1, known.rest.is, ap (λ n. 256 ^ (8 - n)) next))
+
+pub bytes-read-loop-index-init : bytes-read-loop-index-init-goal {𝓁}
+bytes-read-loop-index-init known =
+    let empty = known.new-limbs.ensures.value in
+    (omega, (7, omega), omega only (ap (λ it. weight (length it)) empty),
+      omega only (ap value empty, ap (λ it. weight (length it)) empty))
+
+pub bytes-read-loop-index-preserved : bytes-read-loop-index-preserved-goal {𝓁}
+bytes-read-loop-index-preserved known =
+    let bytes = known.args.bytes.now in
+    let limbs = known.loop-index.limbs in
+    let i = known.loop-index.index in
+    let limb = known.loop-index.limb in
+    let place = known.loop-index.weight in
+    let byte = known.element-bytes.value in
+    let (small, (left, whole), high, now) = known.loop-index.invariant in
+    let here = get-of-found bytes i byte known.element-bytes.is in
+    let after = known.if-weight-lt72057594037927936 in
+    subst
+      (λ n.
+        after.limb < after.weight
+        × ((left : ℕ) × (after.weight * 256 ^ left ≡ 2 ^ 56))
+        × (weight (length after.limbs) * after.weight ≡ 256 ^ n)
+        × (value after.limbs + weight (length after.limbs) * after.limb ≡ little (take n bytes)))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (elim after.branch [
+        | inl way ↦
+            let more =
+              byte-more bytes limbs i limb place byte left small known.ranges-bytes.value whole
+                way.if-weight-lt72057594037927936.is high now here in
+            let limb-is : after.limb ≡ limb + byte * place = way.limb-is ∙ known.limb.is in
+            let place-is : after.weight ≡ place * 256 = way.weight-is ∙ way.weight.is in
+            (omega only (more.0, limb-is, place-is),
+              (more.1.0, ap (λ it. it * 256 ^ more.1.0) place-is ∙ more.1.1),
+              ap (λ it. weight (length it) * after.weight) way.limbs-is
+                ∙ ap (λ it. weight (length limbs) * it) place-is
+                ∙ more.2,
+              ap (λ it. value it + weight (length it) * after.limb) way.limbs-is
+                ∙ ap (λ it. value limbs + weight (length limbs) * it) limb-is
+                ∙ more.3)
+        | inr way ↦
+            let more =
+              byte-last bytes limbs i limb place byte left whole
+                way.if-weight-lt72057594037927936.is high now here in
+            let limbs-are : after.limbs ≡ limbs ++ [ limb + byte * place ] =
+              way.limbs-is ∙ way.push.ensures.value ∙ ap (λ it. limbs ++ [ it ]) known.limb.is in
+            (omega only (way.limb-is, way.weight-is), (7, omega only way.weight-is),
+              ap (λ it. weight (length it) * after.weight) limbs-are
+                ∙ ap (λ it. weight (length (limbs ++ [ limb + byte * place ])) * it) way.weight-is
+                ∙ more.0,
+              ap (λ it. value it + weight (length it) * after.limb) limbs-are
+                ∙ ap
+                    (λ it.
+                      value (limbs ++ [ limb + byte * place ])
+                      + weight (length (limbs ++ [ limb + byte * place ])) * it)
+                    way.limb-is
+                ∙ more.1)
+      ])
+
+pub bytes-read-returns : bytes-read-returns-goal {𝓁}
+bytes-read-returns known =
+    let bytes = known.args.bytes.now in
+    let over : take known.loop-index.index bytes ≡ bytes =
+      take_of_length-le bytes (omega only (known.loop-index-test.is, known.len.ensures.value)) in
+    ap value known.push-2.ensures.value
+    ∙ value-push known.loop-index.limbs known.loop-index.limb
+    ∙ known.loop-index.invariant.3
+    ∙ ap little over
+
+pub bytes-write-loop-index-preserved : bytes-write-loop-index-preserved-goal {𝓁}
+bytes-write-loop-index-preserved known =
+    let limbs = known.args.limbs.now in
+    let bytes = known.loop-index.bytes in
+    let i = known.loop-index.index in
+    let limb = known.element-limbs.value in
+    let long = known.loop-index.invariant.0 in
+    subst
+      (λ n.
+        (length known.borrow-push_bytes.new ≡ 8 * n)
+        × (little known.borrow-push_bytes.new ≡ value (take n limbs)))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (omega only (known.push_bytes.ensures.length, long),
+        omega only (known.push_bytes.ensures.value, known.loop-index.invariant.1,
+          value-take-next limbs i,
+          ap (λ it. weight i * it) (get-of-found limbs i limb known.element-limbs.is),
+          ap (λ n. 256 ^ n * limb) long, ap (λ it. it * limb) (weight-in-bytes i)))
+
+pub bytes-write-loop-bytes-init : bytes-write-loop-bytes-init-goal {𝓁}
+bytes-write-loop-bytes-init known =
+    let limbs = known.args.limbs.now in
+    known.loop-index.invariant.1
+    ∙ ap value
+        (take_of_length-le limbs (omega only (known.loop-index-test.is, known.len.ensures.value)))
+
+pub bytes-write-loop-bytes-preserved : bytes-write-loop-bytes-preserved-goal {𝓁}
+bytes-write-loop-bytes-preserved known =
+    let bytes = known.loop-bytes.bytes in
+    let n = length bytes - 1 in
+    let some : 1 ≤ length bytes = grind (known.is_empty.ensures.value, known.if-not-is_empty.is) in
+    let found : get_or bytes n 0 ≡ 0 =
+      get-of-found bytes n known.element-value.value (
+        grind only (known.element-value.is, known.deref.ensures.value,
+          known.len-then-not-is_empty.ensures.value))
+      ∙ known.if-deref-eq0.is in
+    ap little known.pop.ensures.rest
+    ∙ omega only (little-top bytes n (omega only some), ap (λ it. 256 ^ n * it) found,
+        known.loop-bytes.invariant)
+
+pub bytes-write-returns-clause-short : bytes-write-returns-clause-short-goal {𝓁}
+bytes-write-returns-clause-short known =
+    let bytes = known.loop-bytes.bytes in
+    let n = length bytes - 1 in
+    elim known.not-then-not-is_empty.branch [
+      | inl way ↦ inl (grind (way.if-not-is_empty.is, known.is_empty.ensures.value))
+      | inr way ↦
+          let some : 1 ≤ length bytes =
+            grind (known.is_empty.ensures.value, way.if-not-is_empty.is) in
+          let found : get_or bytes n 0 ≡ way.element-value.value =
+            get-of-found bytes n way.element-value.value (
+              grind only (way.element-value.is, way.deref.ensures.value,
+                way.len-then-not-is_empty.ensures.value)) in
+          inr (
+            short bytes n way.element-value.value (omega only some) found
+              (omega only way.if-deref-eq0.is))
+    ]
+
+-- ---- Text
+
+nothing-in : (list : List ℕ) → length list ≡ 0 → list ≡ []
+nothing-in [] none = refl
+nothing-in (first ∷ list) none = absurd (omega only none)
+
+pub text-push_digits-loop-rest-preserved : text-push_digits-loop-rest-preserved-goal {𝓁}
+text-push_digits-loop-rest-preserved known =
+    let digits = known.loop-rest.digits in
+    let rest = known.loop-rest.rest in
+    let j = known.loop-rest.for-counter in
+    let byte = 48 + rest % 10 in
+    let next : (j + 1) % 2 ^ 32 ≡ suc j = omega only known.loop-rest-test.is in
+    let (_, are, long, now, small) = known.loop-rest.invariant in
+    let more =
+      digit-out digits rest j
+        (of_digits known.args.digits.old + 10 ^ length known.args.digits.old * known.args.number)
+        known.loop-rest-test.is are now small in
+    let pushed : known.borrow-push.new ≡ digits ++ [ byte ] = known.push.ensures.value in
+    (omega only (next, known.loop-rest-test.is), subst AreDigits (sym pushed) more.0,
+      ap length pushed ∙ omega only (length-append digits [ byte ], long, next),
+      omega only (more.1, ap of_digits pushed, ap (λ it. 10 ^ length it * known.rest.result) pushed,
+        ap (λ it. 10 ^ length (digits ++ [ byte ]) * it) known.rest.is),
+      omega only (more.2, known.rest.is, ap (λ n. 10 ^ (19 - n)) next))
+
+pub text-read-returns-then-byte-gt57-clause-none :
+    text-read-returns-then-byte-gt57-clause-none-goal {𝓁}
+text-read-returns-then-byte-gt57-clause-none known none are =
+    let byte =
+      digit-at known.args.text.now known.loop-index.index known.element-text.value are
+        known.element-text.is in
+    elim known.after-if-byte-lt48-2.branch [
+      | inl way ↦ omega only (byte, way.if-byte-lt48.is)
+      | inr way ↦ omega only (byte, way.if-byte-gt57.is)
+    ]
+
+pub text-read-loop-index-preserved : text-read-loop-index-preserved-goal {𝓁}
+text-read-loop-index-preserved known =
+    let text = known.args.text.now in
+    let limbs = known.loop-index.limbs in
+    let i = known.loop-index.index in
+    let byte = known.element-text.value in
+    let place = known.loop-index.weight in
+    let (small, room, are, now) = known.loop-index.invariant in
+    let taken = take-push text i byte known.element-text.is in
+    let are-next : AreDigits (take (suc i) text) =
+      subst AreDigits (sym taken)
+        (are-push (take i text) byte are known.if-byte-lt48.is known.if-byte-gt57.is) in
+    let after = known.if-weight-gt1000000000000000000 in
+    let total : value limbs * known.weight.result + known.chunk.result
+        ≡ value_after 0 (take (suc i) text) =
+      omega only (now, known.chunk.is, ap (λ it. value limbs * it) known.weight.is,
+        ap (value_after 0) taken, value_after-push 0 (take i text) byte) in
+    subst
+      (λ n.
+        after.chunk < after.weight
+        × after.weight ≤ 10 ^ 18
+        × AreDigits (take n text)
+        × (value after.limbs * after.weight + after.chunk ≡ value_after 0 (take n text)))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (elim after.branch [
+        | inl way ↦
+            let scaled : value after.limbs
+                ≡ value limbs * known.weight.result + known.chunk.result =
+              ap value way.limbs-is
+              ∙ way.scale-limbs.ensures.value
+              ∙ ap (λ it. value it * known.weight.result + known.chunk.result)
+                  way.deref.ensures.value in
+            (omega only (way.chunk-is, way.weight-is), omega only way.weight-is, are-next,
+              omega only
+                (total, scaled, way.chunk-is, ap (λ it. value after.limbs * it) way.weight-is))
+        | inr way ↦
+            (omega only (way.chunk-is, way.weight-is, known.chunk.is, known.weight.is, small,
+                known.if-byte-gt57.is),
+              omega only (way.weight-is, way.if-weight-gt1000000000000000000.is), are-next,
+              omega only (total, way.chunk-is, ap (λ it. value it * after.weight) way.limbs-is,
+                ap (λ it. value limbs * it) way.weight-is))
+      ])
+
+pub text-read-returns-clause-some : text-read-returns-clause-some-goal {𝓁}
+text-read-returns-clause-some known limbs is =
+    let text = known.args.text.now in
+    let over : take known.loop-index.index text ≡ text =
+      take_of_length-le text (omega only (known.loop-index-test.is, known.len.ensures.value)) in
+    let limbs-are : limbs ≡ known.scale.result = grind only is in
+    (subst AreDigits over known.loop-index.invariant.2,
+      ap value limbs-are
+        ∙ known.scale.ensures.value
+        ∙ ap (λ it. value it * known.loop-index.weight + known.loop-index.chunk)
+            known.deref-2.ensures.value
+        ∙ known.loop-index.invariant.3
+        ∙ ap (value_after 0) over)
+
+pub text-write-loop-left-preserved : text-write-loop-left-preserved-goal {𝓁}
+text-write-loop-left-preserved known =
+    let digits = known.loop-left.digits in
+    let rest = known.divide_small-quotient.result.1 in
+    let left = value known.borrow-trim.new in
+    let parts : value known.loop-left.left ≡ left * 10 ^ 19 + rest =
+      omega only (known.divide_small-quotient.ensures.value, ap value known.deref.ensures.value,
+        known.trim.ensures.value) in
+    (known.trim.ensures.trimmed, known.push_digits.ensures.digits,
+      omega only (known.push_digits.ensures.value, known.loop-left.invariant.2,
+        ap (λ it. 10 ^ length digits * it) parts,
+        ap (λ n. 10 ^ n * left) known.push_digits.ensures.length))
+
+pub text-write-loop-left-smaller : text-write-loop-left-smaller-goal {𝓁}
+text-write-loop-left-smaller known =
+    let left = known.loop-left.left in
+    let some : 1 ≤ length left = grind (known.is_empty.ensures.value, known.loop-left-test.is) in
+    omega only (at-least left 0 known.loop-left.invariant.0 (omega only some),
+      known.divide_small-quotient.ensures.value, ap value known.deref.ensures.value,
+      known.trim.ensures.value)
+
+pub text-write-loop-digits-preserved : text-write-loop-digits-preserved-goal {𝓁}
+text-write-loop-digits-preserved known =
+    let digits = known.loop-digits.digits in
+    let n = length digits - 1 in
+    let some : 1 ≤ length digits =
+      grind (known.is_empty-2.ensures.value, known.if-not-is_empty.is) in
+    let found : get_or digits n 0 ≡ 48 =
+      get-of-found digits n known.element-value.value (
+        grind only (known.element-value.is, known.deref-then-not-is_empty.ensures.value,
+          known.len.ensures.value))
+      ∙ known.if-deref-eq48.is in
+    let nothing : 10 ^ n * (get_or digits n 0 - 48) ≡ 10 ^ n * 0 =
+      ap (λ it. 10 ^ n * (it - 48)) found in
+    (subst AreDigits (sym known.pop.ensures.rest) (are-take digits n known.loop-digits.invariant.0),
+      ap of_digits known.pop.ensures.rest
+        ∙ omega only
+            (of_digits-top digits n (omega only some), nothing, known.loop-digits.invariant.1))
+
+pub text-write-returns : text-write-returns-goal {𝓁}
+text-write-returns known =
+    let digits = known.loop-digits.digits in
+    let number = value known.args.limbs.now in
+    let (are, now) = known.loop-digits.invariant in
+    let back : known.borrow-deref_mut.new ≡ reverse known.if-is_empty.digits =
+      sym known.deref_mut.ensures.after
+      ∙ known.reverse.ensures.value
+      ∙ ap reverse known.deref_mut.ensures.before in
+    back ∙ elim known.if-is_empty.branch [
+      | inl way ↦
+          let none : digits ≡ [] =
+            nothing-in digits (grind (way.if-is_empty.is, known.is_empty-3.ensures.value)) in
+          ap reverse (way.digits-is ∙ way.push.ensures.value ∙ ap (λ it. it ++ [ 48 ]) none)
+          ∙ ap of_natural (ap of_digits (sym none) ∙ now)
+      | inr way ↦
+          let some : 1 ≤ length digits =
+            grind (way.if-is_empty.is, known.is_empty-3.ensures.value) in
+          let n = length digits - 1 in
+          let top : get_or digits n 0 ≡ 48 → ⊥ = elim known.not-then-not-is_empty.branch [
+            | inl other ↦
+                absurd (grind (other.if-not-is_empty.is, known.is_empty-2.ensures.value, some))
+            | inr other ↦ λ is. other.if-deref-eq48.is (
+                sym (
+                  get-of-found digits n other.element-value.value (
+                    grind only (other.element-value.is, other.deref-then-not-is_empty.ensures.value,
+                      other.len.ensures.value)))
+                ∙ is)
+          ] in
+          ap reverse way.digits-is ∙ spelled digits n are (omega only some) top ∙ ap of_natural now
+    ]

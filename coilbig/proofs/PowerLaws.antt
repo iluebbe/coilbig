@@ -1,0 +1,110 @@
+-- Squaring and multiplying, with and without a modulus, and Euclid's algorithm.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌∣◌
+from native.Gcd use dvd-gcd, gcd, gcd-dvd_left, gcd-dvd_right
+from native.Nat use
+    add-mul-mod_self_left, dvd-mod_iff, dvd_antisymm, mod-eq_of_lt, mod-mul-mod, mul-mod-mod,
+    pow-add, pow-suc
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub pow-square : (base n : ℕ) → (base * base) ^ n ≡ base ^ (2 * n)
+pow-square base zero =
+    let none : 2 * 0 ≡ 0 = omega in
+    let one : (base * base) ^ 0 ≡ base ^ 0 = omega in one ∙ ap (λ it. base ^ it) (sym none)
+pow-square base (suc n) =
+    let twice : 2 * suc n ≡ suc (suc (2 * n)) = omega in
+    pow-suc (base * base) n
+    ∙ ap (λ it. it * (base * base)) (pow-square base n)
+    ∙ sym (
+        ap (λ it. base ^ it) twice
+        ∙ pow-suc base (suc (2 * n))
+        ∙ ap (λ it. it * base) (pow-suc base (2 * n))
+        ∙ omega)
+
+-- One bit of the exponent.
+pub square-once : (product square left half bit : ℕ)
+    → left ≡ 2 * half + bit
+    → product * square ^ left ≡ product * square ^ bit * (square * square) ^ half
+square-once product square left half bit is =
+    let parts : square ^ left ≡ square ^ (2 * half) * square ^ bit =
+      ap (λ it. square ^ it) is ∙ pow-add square (2 * half) bit in
+    omega only (ap (λ it. product * it) parts,
+      ap (λ it. product * square ^ bit * it) (pow-square square half))
+
+pub pow-mod : (base n modulus : ℕ) → (base % modulus) ^ n % modulus ≡ base ^ n % modulus
+pow-mod base zero modulus =
+    let one : (base % modulus) ^ 0 ≡ base ^ 0 = omega in ap (λ it. it % modulus) one
+pow-mod base (suc n) modulus =
+    ap (λ it. it % modulus) (pow-suc (base % modulus) n)
+    ∙ sym (mod-mul-mod ((base % modulus) ^ n) (base % modulus) modulus)
+    ∙ ap (λ it. it * (base % modulus) % modulus) (pow-mod base n modulus)
+    ∙ mul-mod-mod (base ^ n % modulus) base modulus
+    ∙ mod-mul-mod (base ^ n) base modulus
+    ∙ ap (λ it. it % modulus) (sym (pow-suc base n))
+
+-- Both factors may be replaced by their rests.
+pub rests-enough : (product base n modulus : ℕ)
+    → product % modulus * (base % modulus) ^ n % modulus ≡ product * base ^ n % modulus
+rests-enough product base n modulus =
+    mod-mul-mod product ((base % modulus) ^ n) modulus
+    ∙ sym (mul-mod-mod product ((base % modulus) ^ n) modulus)
+    ∙ ap (λ it. product * it % modulus) (pow-mod base n modulus)
+    ∙ mul-mod-mod product (base ^ n) modulus
+
+nothing-left : (a b c : ℕ) → a * b ^ 0 ≡ a * c ^ 0
+nothing-left a b c = omega
+
+-- Both factors may be changed as a turn of the loop does.
+pub pow-next : (product square left half bit product-2 square-2 : ℕ)
+    → left ≡ 2 * half + bit
+    → product-2 ≡ product * square ^ bit
+    → (square-2 ≡ square * square) ⊎ (half ≡ 0)
+    → product-2 * square-2 ^ half ≡ product * square ^ left
+pow-next product square left half bit product-2 square-2 is product-is square-is = elim square-is [
+  | inl twice ↦
+      ap (λ it. it * square-2 ^ half) product-is
+      ∙ ap (λ it. product * square ^ bit * it ^ half) twice
+      ∙ sym (square-once product square left half bit is)
+  | inr none ↦
+      ap (λ it. it * square-2 ^ half) product-is
+      ∙ ap (λ it. product * square ^ bit * square-2 ^ it) none
+      ∙ nothing-left (product * square ^ bit) square-2 (square * square)
+      ∙ ap (λ it. product * square ^ bit * (square * square) ^ it) (sym none)
+      ∙ sym (square-once product square left half bit is)
+]
+
+pub mod-next : (product square left half bit product-2 square-2 modulus : ℕ)
+    → left ≡ 2 * half + bit
+    → product-2 ≡ product * square ^ bit % modulus
+    → square-2 ≡ square * square % modulus
+    → product-2 * square-2 ^ half % modulus ≡ product * square ^ left % modulus
+mod-next product square left half bit product-2 square-2 modulus is product-is square-is =
+    ap (λ it. it * square-2 ^ half % modulus) product-is
+    ∙ ap (λ it. product * square ^ bit % modulus * it ^ half % modulus) square-is
+    ∙ rests-enough (product * square ^ bit) (square * square) half modulus
+    ∙ ap (λ it. it % modulus) (sym (square-once product square left half bit is))
+
+pub rest-is : (whole quotient divisor rest : ℕ)
+    → whole ≡ quotient * divisor + rest
+    → rest < divisor
+    → rest ≡ whole % divisor
+rest-is whole quotient divisor rest parts small =
+    let swapped : whole ≡ rest + divisor * quotient = omega only parts in
+    sym (
+      ap (λ it. it % divisor) swapped
+      ∙ add-mul-mod_self_left rest divisor quotient
+      ∙ mod-eq_of_lt small)
+
+pub gcd-next : (a b rest : ℕ) → rest ≡ a % b → gcd b rest ≡ gcd a b
+gcd-next a b rest is =
+    let left = gcd-dvd_left b rest in
+    let right = subst (λ it. (gcd b rest) ∣ it) is (gcd-dvd_right b rest) in
+    dvd_antisymm (dvd-gcd (gcd b rest) a b ((dvd-mod_iff (gcd b rest) left).0 right) left) (
+      dvd-gcd (gcd a b) b rest (gcd-dvd_right a b) (
+        subst (λ it. (gcd a b) ∣ it) (sym is)
+          ((dvd-mod_iff (gcd a b) (gcd-dvd_right a b)).1 (gcd-dvd_left a b))))
+
+pub gcd-end : (a : ℕ) → gcd a 0 ≡ a
+unfolding gcd
+gcd-end a = refl

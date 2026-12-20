@@ -1,0 +1,49 @@
+-- The order of two numbers, from what is known about their limbs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.coilbig.crate.proofs.ValueLaws use AreLimbs, differ, shorter
+from Rattle.coilbig.specs.Limbs use IsTrimmed, value
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from native.List use drop, get_or, length
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use refl, sym, ◌≡◌
+
+pub apart : (m n : ℕ) → m ≢ n → (m < n) ⊎ (n < m)
+apart zero zero other = absurd (other refl)
+apart zero (suc n) other = inl omega
+apart (suc m) zero other = inr omega
+apart (suc m) (suc n) other = elim (apart m n λ is. other (omega only is)) [
+  | inl less ↦ inl (omega only less)
+  | inr less ↦ inr (omega only less)
+]
+
+pub order-as : (m n v w : ℕ) → m ≢ n → (m < n → v < w) → (n < m → w < v) → nat_cmp m n ≡ nat_cmp v w
+order-as m n v w other up down = elim (apart m n other) [
+  | inl less ↦ grind (up less)
+  | inr less ↦ grind (down less)
+]
+
+pub order-by-length : (a b : List ℕ)
+    → AreLimbs a
+    → AreLimbs b
+    → IsTrimmed a
+    → IsTrimmed b
+    → length a ≢ length b
+    → nat_cmp (length a) (length b) ≡ nat_cmp (value a) (value b)
+order-by-length a b a-small b-small a-trimmed b-trimmed other =
+    order-as (length a) (length b) (value a) (value b) other (shorter a b a-small b-trimmed)
+      (shorter b a b-small a-trimmed)
+
+pub order-by-limb : (a b : List ℕ) (i x y : ℕ)
+    → AreLimbs a
+    → AreLimbs b
+    → value (drop (suc i) a) ≡ value (drop (suc i) b)
+    → get_or a i 0 ≡ x
+    → get_or b i 0 ≡ y
+    → x ≢ y
+    → nat_cmp x y ≡ nat_cmp (value a) (value b)
+order-by-limb a b i x y a-small b-small same x-is y-is other =
+    order-as x y (value a) (value b) other
+      (λ less. differ a b i a-small same (omega only (x-is, y-is, less)))
+      λ less. differ b a i b-small (sym same) (omega only (x-is, y-is, less))

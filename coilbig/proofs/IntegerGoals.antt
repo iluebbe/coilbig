@@ -1,0 +1,203 @@
+-- The goals of `BigInt` that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod IntegerGoals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.coilbig.crate.needs use
+    integer-impl-BigInt-div_rem-returns-clause-some-goal, integer-impl-BigInt-parse-returns-goal,
+    integer-impl-BigInt-parse-returns-in_err-of_digits-goal,
+    integer-impl-BigInt-parse-returns-in_err-parse-goal, integer-impl-BigInt-pow-returns-goal
+from Rattle.coilbig.crate.proofs.PowerLaws use rest-is
+from Rattle.coilbig.crate.proofs.Signs use
+    after-minus, below, minus-first, power-above, power-below, size-of, undone, zero-div, zero-mod
+from Rattle.coilbig.specs.Signed use power, signed
+from Rattle.coilbig.specs.Text use ReadsAsInteger
+from Rattle.core.specs.Numbers.Decimal use IsNumeral, ReadsAs
+from RattleIntegers.Integer use magnitude, negative, pos, ℤ, ◌%ℤ◌, ◌+ℤ◌, ◌/ℤ◌
+from native.Nat use div-eq_of_lt-le, div-zero
+from std.Bool use Bool, beq, false, not, true
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Division
+
+quotient-of : (a b : Bool) (x y : ℕ) → signed a x /ℤ signed b y ≡ signed (not (beq a b)) (x / y)
+quotient-of false false x y = refl
+quotient-of false true x zero = ap pos (div-zero x) ∙ sym (ap negative (div-zero x))
+quotient-of false true x (suc y) = refl
+quotient-of true false zero y = ap pos (zero-div y) ∙ sym (ap negative (zero-div y))
+quotient-of true false (suc x) y = refl
+quotient-of true true zero zero = refl
+quotient-of true true zero (suc y) =
+    ap negative (zero-div (suc y)) ∙ sym (ap pos (zero-div (suc y)))
+quotient-of true true (suc x) zero =
+    ap negative (div-zero (suc x)) ∙ sym (ap pos (div-zero (suc x)))
+quotient-of true true (suc x) (suc y) = refl
+
+rest-of : (a b : Bool) (x y : ℕ) → signed a x %ℤ signed b y ≡ signed a (x % y)
+rest-of false b x y = ap (λ it. pos (x % it)) (size-of b y)
+rest-of true b zero y = ap pos (zero-mod (magnitude (signed b y))) ∙ sym (ap negative (zero-mod y))
+rest-of true b (suc x) y = ap (λ it. negative (suc x % it)) (size-of b y)
+
+pub integer-impl-BigInt-div_rem-returns-clause-some :
+    integer-impl-BigInt-div_rem-returns-clause-some-goal {𝓁}
+integer-impl-BigInt-div_rem-returns-clause-some known quotient rest is =
+    let a = known.fields_of-self.is_negative in
+    let x = known.fields_of-self.size in
+    let b = known.fields_of-divisor.is_negative in
+    let y = known.fields_of-divisor.size in
+    let it = known.in_ok-quotient.field-0 in
+    let parts = known.div_rem-quotient.ensures.some it.0 it.1 known.in_ok-quotient.is in
+    let count : x / y ≡ it.0 =
+      div-eq_of_lt-le y (omega only parts.0) (omega only (parts.0, parts.1)) in
+    let left : it.1 ≡ x % y = rest-is x it.0 y it.1 parts.0 parts.1 in
+    let quotient-is : quotient ≡ known.new.result = grind only is in
+    let rest-same : rest ≡ known.new-2.result = grind only is in
+    (quotient-is
+        ∙ known.new.ensures.value
+        ∙ ap (signed (not (beq a b))) (sym count)
+        ∙ sym (quotient-of a b x y)
+        ∙ ap (λ it. it /ℤ signed b y) (sym known.fields_of-self.is)
+        ∙ ap (λ it. known.args.self.now /ℤ it) (sym known.fields_of-divisor.is),
+      rest-same
+        ∙ known.new-2.ensures.value
+        ∙ ap (signed a) left
+        ∙ sym (rest-of a b x y)
+        ∙ ap (λ it. it %ℤ signed b y) (sym known.fields_of-self.is)
+        ∙ ap (λ it. known.args.self.now %ℤ it) (sym known.fields_of-divisor.is))
+
+-- ---- Powers
+
+power-above-as : (a : Bool) (x n : ℕ) → a ≡ false → pos (x ^ n) ≡ power (signed a x) n
+power-above-as a x n is = sym (ap (λ it. power (signed it x) n) is ∙ power-above x n)
+
+power-even : (a : Bool) (x n : ℕ) → a ≡ true → n % 2 ≡ 0 → pos (x ^ n) ≡ power (signed a x) n
+power-even a x n is even = sym (ap (λ it. power (signed it x) n) is ∙ (power-below x n).0 even)
+
+power-odd : (a : Bool) (x n : ℕ) → a ≡ true → n % 2 ≡ 1 → negative (x ^ n) ≡ power (signed a x) n
+power-odd a x n is odd = sym (ap (λ it. power (signed it x) n) is ∙ (power-below x n).1 odd)
+
+pub integer-impl-BigInt-pow-returns : integer-impl-BigInt-pow-returns-goal {𝓁}
+integer-impl-BigInt-pow-returns known =
+    let a = known.fields_of-self.is_negative in
+    let x = known.fields_of-self.size in
+    let n = known.args.exponent in
+    known.new.ensures.value
+    ∙ ap (signed known.after-if-is_negative.value) known.pow.ensures.value
+    ∙ elim known.after-if-is_negative.branch [
+      | inl way ↦
+          ap (λ it. signed it (x ^ n)) way.value-is
+          ∙ power-odd a x n way.if-is_negative.is way.if-exponent-eq1.is
+      | inr way ↦ ap (λ it. signed it (x ^ n)) way.value-is ∙ elim way.not-then-is_negative.branch [
+        | inl other ↦ power-above-as a x n other.if-is_negative.is
+        | inr other ↦ power-even a x n other.if-is_negative.is (omega only other.if-exponent-eq1.is)
+      ]
+    ]
+    ∙ ap (λ it. power it n) (sym known.fields_of-self.is)
+
+-- ---- Text
+
+-- What was read after a `-`, and what was read if there is none.
+below-zero : (rest : List ℕ) (found : Option ℕ) (result : Option ℤ)
+    → ((n : ℕ) → found ≡ some n ↔ IsNumeral rest n)
+    → ((n : ℕ) → found ≡ some n → result ≡ some (negative n))
+    → (found ≡ none → result ≡ none)
+    → (value : ℤ) → result ≡ some value ↔ ReadsAsInteger (45 ∷ rest) value
+below-zero rest none result reads given missing value =
+    (λ is. absurd (grind only (is, missing refl)),
+      λ reading. elim reading.1 [
+        | inl (plain, _) ↦ absurd (minus-first rest reading.0 plain)
+        | inr (signed, _) ↦
+            absurd (grind only ((reads reading.0).1 (after-minus rest reading.0 signed)))
+      ])
+below-zero rest (some size) result reads given missing value =
+    let result-is = given size refl in
+    (λ is.
+        let value-is : value ≡ negative size = grind only (is, result-is) in
+        (size,
+          inr ((rest, refl, (reads size).0 refl),
+            subst (λ it. it +ℤ pos size ≡ pos 0) (sym value-is) (undone size))),
+      λ reading. elim reading.1 [
+        | inl (plain, _) ↦ absurd (minus-first rest reading.0 plain)
+        | inr (signed, zero-is) ↦
+            let same : size ≡ reading.0 =
+              grind only ((reads reading.0).1 (after-minus rest reading.0 signed)) in
+            result-is
+            ∙ ap (λ it. some (negative it)) same
+            ∙ ap some (sym (below value reading.0 zero-is))
+      ])
+
+above-zero : (text : List ℕ) (found : Option ℕ) (result : Option ℤ)
+    → ((rest : List ℕ) → text ≡ 45 ∷ rest → ⊥)
+    → ((n : ℕ) → found ≡ some n ↔ ReadsAs text n)
+    → ((n : ℕ) → found ≡ some n → result ≡ some (pos n))
+    → (found ≡ none → result ≡ none)
+    → (value : ℤ) → result ≡ some value ↔ ReadsAsInteger text value
+above-zero text none result plain-only reads given missing value =
+    (λ is. absurd (grind only (is, missing refl)),
+      λ reading. elim reading.1 [
+        | inl (plain, _) ↦ absurd (grind only ((reads reading.0).1 plain))
+        | inr (signed, _) ↦ absurd (plain-only signed.0 signed.1)
+      ])
+above-zero text (some size) result plain-only reads given missing value =
+    let result-is = given size refl in
+    (λ is.
+        let value-is : value ≡ pos size = grind only (is, result-is) in
+        (size, inl ((reads size).0 refl, value-is)),
+      λ reading. elim reading.1 [
+        | inl (plain, value-is) ↦
+            let same : size ≡ reading.0 = grind only ((reads reading.0).1 plain) in
+            result-is ∙ ap (λ it. some (pos it)) same ∙ ap some (sym value-is)
+        | inr (signed, _) ↦ absurd (plain-only signed.0 signed.1)
+      ])
+
+pub integer-impl-BigInt-parse-returns-in_err-of_digits :
+    integer-impl-BigInt-parse-returns-in_err-of_digits-goal {𝓁}
+integer-impl-BigInt-parse-returns-in_err-of_digits known value =
+    let rest = known.middle-digits.result.now in
+    let text-is : known.args.text.now ≡ 45 ∷ rest = grind (known.element-value.starts,
+      known.if-as_bytes-eq45.is, known.middle-digits.ensures.rest, known.as_bytes.ensures.same) in
+    subst (λ it. none ≡ some value ↔ ReadsAsInteger it value) (sym text-is)
+      (below-zero rest known.of_digits.result none known.of_digits.ensures.value
+        (λ n is. absurd (grind only (is, known.in_err-of_digits.is))) (λ _. refl) value)
+
+pub integer-impl-BigInt-parse-returns-in_err-parse :
+    integer-impl-BigInt-parse-returns-in_err-parse-goal {𝓁}
+integer-impl-BigInt-parse-returns-in_err-parse known value =
+    let no-minus : (rest : List ℕ) → known.args.text.now ≡ 45 ∷ rest → ⊥ = λ rest is.
+      elim known.not-then-len-ge1.branch [
+        | inl way ↦ grind (way.if-len-ge1.is, is, known.as_bytes.ensures.same)
+        | inr way ↦
+            grind
+              (way.element-value.starts, way.if-as_bytes-eq45.is, is, known.as_bytes.ensures.same)
+      ] in
+    above-zero known.args.text.now known.parse.result none no-minus known.parse.ensures.value
+      (λ n is. absurd (grind only (is, known.in_err-parse.is))) (λ _. refl) value
+
+pub integer-impl-BigInt-parse-returns : integer-impl-BigInt-parse-returns-goal {𝓁}
+integer-impl-BigInt-parse-returns known value = elim known.after-if-len-ge1.branch [
+  | inl way ↦
+      let rest = way.middle-digits.result.now in
+      let text-is : known.args.text.now ≡ 45 ∷ rest = grind (way.element-value.starts,
+        way.if-as_bytes-eq45.is, way.middle-digits.ensures.rest, known.as_bytes.ensures.same) in
+      subst (λ it. known.after-if-len-ge1.value ≡ some value ↔ ReadsAsInteger it value)
+        (sym text-is)
+        (below-zero rest way.of_digits.result known.after-if-len-ge1.value
+          way.of_digits.ensures.value
+          (λ n is. grind only (is, way.in_ok-of_digits.is, way.value-is, way.new.ensures.value))
+          (λ is. absurd (grind only (is, way.in_ok-of_digits.is))) value)
+  | inr way ↦
+      let no-minus : (rest : List ℕ) → known.args.text.now ≡ 45 ∷ rest → ⊥ = λ rest is.
+        elim way.not-then-len-ge1.branch [
+          | inl other ↦ grind (other.if-len-ge1.is, is, known.as_bytes.ensures.same)
+          | inr other ↦ grind (other.element-value.starts, other.if-as_bytes-eq45.is, is,
+              known.as_bytes.ensures.same)
+        ] in
+      above-zero known.args.text.now way.parse.result known.after-if-len-ge1.value no-minus
+        way.parse.ensures.value
+        (λ n is.
+          grind only (is, way.in_ok-parse.is, way.value-is, way.new-else-len-ge1.ensures.value))
+        (λ is. absurd (grind only (is, way.in_ok-parse.is))) value
+]
