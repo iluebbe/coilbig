@@ -6,8 +6,12 @@ pub mod Comparing
 pub mod Digits
 pub mod Goals
 pub mod IntegerGoals
+pub mod InverseLaws
 pub mod NumberGoals
 pub mod PowerLaws
+pub mod RadixGoals
+pub mod RadixLaws
+pub mod RootGoals
 pub mod Signs
 pub mod StepLaws
 pub mod ValueLaws

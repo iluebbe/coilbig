@@ -1,0 +1,112 @@
+-- Remainders for a modulus, the inverse for it, and halving a power of two.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌∣◌, ◌≤◌
+from native.Gcd use gcd, gcd-dvd_left, gcd-dvd_right
+from native.Nat use
+    add-mod, add-mod-mod, add_comm, dvd-mod_iff, dvd-mul_right_of_dvd, eq-or-lt_of_le,
+    eq-zero_of_zero-dvd, le_of_dvd, mod-eq-sub-mod, mod-eq_of_lt, mod-lt, mul-add, mul-mod-mod,
+    mul_comm, mul_left_comm, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A number below twice the modulus leaves itself, or itself less the modulus.
+wrap : (n m : ℕ) → n < m + m → ((n < m) × (n % m ≡ n)) ⊎ ((m ≤ n) × (n % m ≡ n - m))
+wrap n m below = elim (eq-or-lt_of_le {n = 0} {m = m - n} omega) [
+  | inl none-left ↦
+      let big : m ≤ n = omega only none-left in
+      inr (big, mod-eq-sub-mod big ∙ mod-eq_of_lt (omega only (below, big)))
+  | inr some-left ↦ let small : n < m = omega only some-left in inl (small, mod-eq_of_lt small)
+]
+
+-- Two numbers below the modulus stay apart when the same number is added to both.
+pub add-cancel : (x y c m : ℕ) → x < m → y < m → (x + c) % m ≡ (y + c) % m → x ≡ y
+add-cancel x y c m x-small y-small same =
+    let c-small : c % m < m = mod-lt c (omega only x-small) in
+    let left : (x + c % m) % m ≡ (y + c % m) % m =
+      add-mod-mod x c m ∙ same ∙ sym (add-mod-mod y c m) in
+    elim (wrap (x + c % m) m (omega only (x-small, c-small))) [
+      | inl a ↦ elim (wrap (y + c % m) m (omega only (y-small, c-small))) [
+        | inl b ↦ omega only (a, b, left)
+        | inr b ↦ omega only (a, b, left, x-small, y-small, c-small)
+      ]
+      | inr a ↦ elim (wrap (y + c % m) m (omega only (y-small, c-small))) [
+        | inl b ↦ omega only (a, b, left, x-small, y-small, c-small)
+        | inr b ↦ omega only (a, b, left)
+      ]
+    ]
+
+-- One step of Euclid's algorithm: the new rest is again `self` times its factor.
+pub factor-next : (s m a b q r fa fb p f : ℕ)
+    → 0 < m
+    → a ≡ q * b + r
+    → s * fa % m ≡ a % m
+    → s * fb % m ≡ b % m
+    → p ≡ q * fb % m
+    → (f + p) % m ≡ fa
+    → s * f % m ≡ r % m
+factor-next s m a b q r fa fb p f positive a-is fa-is fb-is p-is f-is =
+    let part : s * p % m ≡ q * b % m =
+      ap (λ it. s * it % m) p-is
+      ∙ mul-mod-mod s (q * fb) m
+      ∙ ap (λ it. it % m) (mul_left_comm s q fb)
+      ∙ sym (mul-mod-mod q (s * fb) m)
+      ∙ ap (λ it. q * it % m) fb-is
+      ∙ mul-mod-mod q b m in
+    let whole : (s * f % m + q * b % m) % m ≡ (r % m + q * b % m) % m =
+      ap (λ it. (s * f % m + it) % m) (sym part)
+      ∙ sym (add-mod (s * f) (s * p) m)
+      ∙ ap (λ it. it % m) (sym (mul-add s f p))
+      ∙ sym (mul-mod-mod s (f + p) m)
+      ∙ ap (λ it. s * it % m) f-is
+      ∙ fa-is
+      ∙ ap (λ it. it % m) (a-is ∙ add_comm (q * b) r)
+      ∙ add-mod r (q * b) m in
+    add-cancel (s * f % m) (r % m) (q * b % m) m (mod-lt (s * f) positive) (mod-lt r positive) whole
+
+-- Two inverses below the modulus are the same.
+pub inverse-same : (s m x y : ℕ) → x < m → y < m → s * x % m ≡ 1 % m → s * y % m ≡ 1 % m → x ≡ y
+inverse-same s m x y x-small y-small x-is y-is =
+    let turn : x * (s * y) ≡ y * (s * x) =
+      mul_left_comm x s y ∙ ap (λ it. s * it) (mul_comm x y) ∙ sym (mul_left_comm y s x) in
+    let x-once : x ≡ x * 1 = omega in
+    let y-once : y * 1 ≡ y = omega in
+    let rests : x % m ≡ y % m =
+      ap (λ it. it % m) x-once
+      ∙ sym (mul-mod-mod x 1 m)
+      ∙ ap (λ it. x * it % m) (sym y-is)
+      ∙ mul-mod-mod x (s * y) m
+      ∙ ap (λ it. it % m) turn
+      ∙ sym (mul-mod-mod y (s * x) m)
+      ∙ ap (λ it. y * it % m) x-is
+      ∙ mul-mod-mod y 1 m
+      ∙ ap (λ it. it % m) y-once in
+    sym (mod-eq_of_lt x-small) ∙ rests ∙ mod-eq_of_lt y-small
+
+-- A number with an inverse has no common divisor with the modulus but 1.
+pub inverse-coprime : (s m x : ℕ) → s * x % m ≡ 1 % m → gcd m (s % m) ≡ 1
+inverse-coprime s m x is =
+    let g = gcd m (s % m) in
+    let g-m : g ∣ m = gcd-dvd_left m (s % m) in
+    let g-s : g ∣ s = (dvd-mod_iff g {m = s} {n = m} g-m).0 (gcd-dvd_right m (s % m)) in
+    let g-rest : g ∣ s * x % m =
+      (dvd-mod_iff g {m = s * x} {n = m} g-m).1 (dvd-mul_right_of_dvd g g-s x) in
+    let g-one : g ∣ 1 = (dvd-mod_iff g {m = 1} {n = m} g-m).0 (subst (λ it. g ∣ it) is g-rest) in
+    elim (eq-or-lt_of_le {n = 0} {m = g} omega) [
+      | inl zero-is ↦
+          omega only (eq-zero_of_zero-dvd {a = 1} (subst (λ it. it ∣ 1) (sym zero-is) g-one))
+      | inr positive ↦ omega only (le_of_dvd {m = g} {n = 1} omega g-one, positive)
+    ]
+
+-- A power of two above 1 is twice a power of two.
+pub halve : (step half : ℕ) (odd : Bool) (k : ℕ)
+    → step ≡ 2 ^ k
+    → step ≢ 1
+    → step ≡ 2 * half + cond odd 1 0
+    → (j : ℕ) × (half ≡ 2 ^ j) × (step ≡ 2 * half)
+halve step half odd zero power not-one parts = absurd (not-one (omega only power))
+halve step half true (suc j) power not-one parts =
+    let whole : step ≡ 2 * half + 1 = parts in absurd (omega only (power, whole, pow-suc 2 j))
+halve step half false (suc j) power not-one parts =
+    let whole : step ≡ 2 * half + 0 = parts in
+    (j, omega only (power, whole, pow-suc 2 j), omega only whole)

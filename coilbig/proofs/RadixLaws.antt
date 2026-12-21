@@ -1,0 +1,184 @@
+-- Digits in a base from 2 to 36, one by one, and that the digits written read as their number.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.coilbig.crate.proofs.PowerLaws use rest-is
+from Rattle.coilbig.crate.proofs.StepLaws use reverse-push
+from Rattle.coilbig.specs.Radix use
+    AreDigits, IsNumeral, digits_within, of_natural, symbol, value_after, value_of
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use get_elem?
+from native.Nat use
+    add-mul, div-add-mod', div-eq_of_lt, div-eq_of_lt-le, div-lt_self, eq-or-lt_of_le, mod-lt,
+    mul-le-mul_right, zero-div, zero-mod
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Reading
+
+pub are-push : (radix : ℕ) (digits : List ℕ) (byte : ℕ)
+    → AreDigits radix digits
+    → value_of byte < radix
+    → AreDigits radix (digits ++ [ byte ])
+are-push radix [] byte are small = (small, tt)
+are-push radix (first ∷ digits) byte are small = (are.0, are-push radix digits byte are.1 small)
+
+pub value_after-push : (radix earlier : ℕ) (digits : List ℕ) (byte : ℕ)
+    → value_after radix earlier (digits ++ [ byte ])
+      ≡ value_after radix earlier digits * radix + value_of byte
+value_after-push radix earlier [] byte = refl
+value_after-push radix earlier (first ∷ digits) byte =
+    value_after-push radix (earlier * radix + value_of first) digits byte
+
+pub digit-at : (radix : ℕ) (digits : List ℕ) (i byte : ℕ)
+    → AreDigits radix digits
+    → get_elem? digits i ≡ some byte
+    → value_of byte < radix
+digit-at radix [] i byte are is = absurd (grind only is)
+digit-at radix (first ∷ digits) zero byte are is = grind only (are.0, is)
+digit-at radix (first ∷ digits) (suc i) byte are is = digit-at radix digits i byte are.1 is
+
+-- Only bytes below 123 are digits.
+pub value-small : (byte : ℕ) → value_of byte < 36 → byte < 123
+value-small byte small = grind only small
+
+-- The byte for a digit stands for it.
+pub symbol-value : (digit : ℕ) → digit < 36 → value_of (symbol digit) ≡ digit
+symbol-value digit small = grind only small
+
+-- ---- Writing
+
+-- The quotient has fewer digits.
+fewer : (radix fuel n : ℕ) → 2 ≤ radix → n ≤ suc fuel → n / radix ≤ fuel
+fewer radix fuel n two long = elim (eq-or-lt_of_le {n = 0} {m = n} omega) [
+  | inl zero-is ↦ subst (λ it. it / radix ≤ fuel) zero-is (omega only (zero-div radix))
+  | inr positive ↦ omega only (div-lt_self {n = n} {k = radix} positive (omega only two), long)
+]
+
+-- The digits of 0.
+zero-digits : (radix : ℕ) (rest : List ℕ)
+    → 2 ≤ radix
+    → cond (ltb 0 radix) [] rest ++ [ symbol (0 % radix) ] ≡ [ symbol 0 ]
+zero-digits radix rest two =
+    let small : ltb 0 radix ≡ true = (ltb-eq-true_iff 0 radix).1 (omega only two) in
+    ap (λ it. cond it [] rest ++ [ symbol (0 % radix) ]) small
+    ∙ ap (λ it. [ symbol it ]) (zero-mod radix)
+
+any-fuel : (radix fuel other n : ℕ)
+    → 2 ≤ radix
+    → n ≤ fuel
+    → n ≤ other
+    → digits_within radix fuel n ≡ digits_within radix other n
+any-fuel radix zero zero n two long long' = refl
+any-fuel radix zero (suc other) n two long long' =
+    let none : 0 ≡ n = omega only long in
+    subst (λ it. digits_within radix zero it ≡ digits_within radix (suc other) it) none
+      (sym (zero-digits radix (digits_within radix other (0 / radix)) two))
+any-fuel radix (suc fuel) zero n two long long' =
+    let none : 0 ≡ n = omega only long' in
+    subst (λ it. digits_within radix (suc fuel) it ≡ digits_within radix zero it) none
+      (zero-digits radix (digits_within radix fuel (0 / radix)) two)
+any-fuel radix (suc fuel) (suc other) n two long long' =
+    ap (λ it. cond (ltb n radix) [] it ++ [ symbol (n % radix) ])
+      (any-fuel radix fuel other (n / radix) two (fewer radix fuel n two long)
+        (fewer radix other n two long'))
+
+pub last-digit : (radix n : ℕ)
+    → 2 ≤ radix
+    → of_natural radix n
+      ≡ cond (ltb n radix) [] (of_natural radix (n / radix)) ++ [ symbol (n % radix) ]
+last-digit radix zero two = sym (zero-digits radix (of_natural radix (0 / radix)) two)
+last-digit radix (suc n) two =
+    ap (λ it. cond (ltb (suc n) radix) [] it ++ [ symbol (suc n % radix) ])
+      (any-fuel radix n (suc n / radix) (suc n / radix) two (fewer radix n (suc n) two omega) omega)
+
+-- A number is below the base exactly if its quotient is 0.
+small-iff : (radix m q r : ℕ) → m ≡ q * radix + r → r < radix → ltb m radix ≡ eqb q 0
+small-iff radix m q r is below = elim (eq-or-lt_of_le {n = 0} {m = q} omega) [
+  | inl zero-is ↦
+      let nothing : 0 * radix ≡ q * radix = ap (λ it. it * radix) zero-is in
+      (ltb-eq-true_iff m radix).1 (omega only (is, below, nothing))
+      ∙ sym ((eqb-eq-true_iff q 0).1 (sym zero-is))
+  | inr positive ↦
+      let more : 1 * radix ≤ q * radix =
+        mul-le-mul_right {m = 1} {n = q} radix (omega only positive) in
+      (ltb-eq-false_iff m radix).1 (omega only (is, more))
+      ∙ sym ((eqb-eq-false_iff q 0).1 λ zero-is. omega only (zero-is, positive))
+]
+
+-- The digits of a number are those of its quotient, unless that is 0, and then the rest.
+pub split : (radix m q r : ℕ)
+    → 2 ≤ radix
+    → m ≡ q * radix + r
+    → r < radix
+    → of_natural radix m ≡ cond (eqb q 0) [] (of_natural radix q) ++ [ symbol r ]
+split radix m q r two is below =
+    let quotient : m / radix ≡ q =
+      div-eq_of_lt-le {k = q} radix {m = m} (omega only is)
+        (omega only (is, below, add-mul q 1 radix)) in
+    let rest : m % radix ≡ r = sym (rest-is m q radix r is below) in
+    last-digit radix m two
+    ∙ ap (λ it. cond it [] (of_natural radix (m / radix)) ++ [ symbol (m % radix) ])
+        (small-iff radix m q r is below)
+    ∙ ap (λ it. cond (eqb q 0) [] (of_natural radix it) ++ [ symbol (m % radix) ]) quotient
+    ∙ ap (λ it. cond (eqb q 0) [] (of_natural radix q) ++ [ symbol it ]) rest
+
+-- Writing the lowest digit of what is left.
+pub write-next : (radix m q r : ℕ) (digits : List ℕ)
+    → 2 ≤ radix
+    → m ≡ q * radix + r
+    → r < radix
+    → 0 < m
+    → cond (eqb m 0) [] (of_natural radix m) ++ reverse digits
+      ≡ cond (eqb q 0) [] (of_natural radix q) ++ reverse (digits ++ [ symbol r ])
+write-next radix m q r digits two is below positive =
+    let some : eqb m 0 ≡ false =
+      (eqb-eq-false_iff m 0).1 λ zero-is. omega only (zero-is, positive) in
+    ap (λ it. cond it [] (of_natural radix m) ++ reverse digits) some
+    ∙ ap (λ it. it ++ reverse digits) (split radix m q r two is below)
+    ∙ append_assoc (cond (eqb q 0) [] (of_natural radix q)) [ symbol r ] (reverse digits)
+    ∙ ap (λ it. cond (eqb q 0) [] (of_natural radix q) ++ it) (sym (reverse-push digits (symbol r)))
+
+-- ---- Reading what is written
+
+pushed-some : (front : List ℕ) (byte : ℕ) → front ++ [ byte ] ≢ []
+pushed-some [] byte is = absurd (grind only is)
+pushed-some (first ∷ front) byte is = absurd (grind only is)
+
+front-of : (radix n : ℕ) (small : Bool) (rest : List ℕ)
+    → (small ≡ true → n < radix)
+    → AreDigits radix rest
+    → value_after radix 0 rest ≡ n / radix
+    → AreDigits radix (cond small [] rest) × (value_after radix 0 (cond small [] rest) ≡ n / radix)
+front-of radix n true rest below are value = (tt, sym (div-eq_of_lt (below refl)))
+front-of radix n false rest below are value = (are, value)
+
+with-fuel : (radix fuel n : ℕ)
+    → 2 ≤ radix
+    → radix ≤ 36
+    → n ≤ fuel
+    → IsNumeral radix (digits_within radix fuel n) n
+with-fuel radix zero n two high long =
+    let none : n ≡ 0 = omega only long in
+    let value : value_of (symbol n) ≡ n = symbol-value n (omega only (none, two, high)) in
+    (pushed-some [] (symbol n), (omega only (value, none, two), tt), omega only value)
+with-fuel radix (suc fuel) n two high long =
+    let earlier = with-fuel radix fuel (n / radix) two high (fewer radix fuel n two long) in
+    let small = ltb n radix in
+    let front = cond small [] (digits_within radix fuel (n / radix)) in
+    let facts =
+      front-of radix n small (digits_within radix fuel (n / radix))
+        (λ is. (ltb-eq-true_iff n radix).0 is) earlier.1 earlier.2 in
+    let digit = n % radix in
+    let below : digit < radix = mod-lt n (omega only two) in
+    let value : value_of (symbol digit) ≡ digit = symbol-value digit (omega only (below, high)) in
+    (pushed-some front (symbol digit),
+      are-push radix front (symbol digit) facts.0 (omega only (value, below)),
+      value_after-push radix 0 front (symbol digit)
+        ∙ omega only (ap (λ it. it * radix) facts.1, value, div-add-mod' n radix))
+
+-- What is written reads as the number.
+pub written-reads : (radix n : ℕ) → 2 ≤ radix → radix ≤ 36 → IsNumeral radix (of_natural radix n) n
+written-reads radix n two high = with-fuel radix n n two high omega

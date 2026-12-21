@@ -21,12 +21,15 @@ In the contracts a `BigUint` is a natural number and a `BigInt` is an integer. S
 | `plus`, `minus`, `times`, `checked_sub`, `div_rem` | Give the same without panics, and `None` exactly in those cases |
 | `pow`, `mod_pow` | Give `a ^ n` and `a ^ n % m`. `mod_pow` is `None` exactly for the modulus 0 |
 | `gcd` | Gives the greatest common divisor |
+| `mod_inverse` | Gives the number below the modulus whose product with `a` leaves what 1 leaves, as for RSA. `None` exactly if there is none: for the modulus 0, or if they have a common divisor but 1 |
+| `sqrt` | Gives the root rounded down, `r` with `r * r ≤ a < (r + 1) * (r + 1)` |
 | `shifted_up`, `shifted_down` | Give `a * 2 ^ n` and `a / 2 ^ n`, rounded down |
 | `parse`, `to_text`, `{}` | `parse` gives a number exactly if the text is one, with an optional sign. `to_text` gives its decimal text without zeros in front |
+| `parse_radix`, `to_text_radix` | The same in a base from 2 to 36, with digits of either case on reading and lower case on writing, as `u64::from_str_radix` and `{:x}` do. `None` for another base. What is written reads as the number ([`RadixLaws`](coilbig/proofs/RadixLaws.antt)) |
 | `from_bytes_le`, `to_bytes_le`, and `be` | Keep the number, and the bytes are the fewest that have it |
 | `==`, `<`, `cmp` | Give the order of the numbers, with a proof that it is a total order |
 
-The definitions that the contracts need are in [`specs/`](coilbig/specs): signs and powers in [`Signed.antt`](coilbig/specs/Signed.antt), text in [`Text.antt`](coilbig/specs/Text.antt), and bytes in [`Bytes.antt`](coilbig/specs/Bytes.antt).
+The definitions that the contracts need are in [`specs/`](coilbig/specs): signs and powers in [`Signed.antt`](coilbig/specs/Signed.antt), text in [`Text.antt`](coilbig/specs/Text.antt) and [`Radix.antt`](coilbig/specs/Radix.antt), inverses in [`Inverse.antt`](coilbig/specs/Inverse.antt), and bytes in [`Bytes.antt`](coilbig/specs/Bytes.antt).
 
 Every function ends, for all numbers. Division is Donald E. Knuth's Algorithm D, and multiplication is the one from school. So the time grows with the product of both lengths, but this is not proved.
 
@@ -38,8 +41,9 @@ Every function ends, for all numbers. Division is Donald E. Knuth's Algorithm D,
 - [x] Plant the bugs of [`bugs.py`](tests/bugs.py), and require that the proofs refuse each ([`refused.py`](tests/refused.py))
 - [ ] Prove that division corrects its guess at most twice
 - [ ] Multiply long numbers faster, as Karatsuba does
-- [ ] Give the inverse for a modulus, and square roots
-- [ ] Read and write other bases, such as 16
+- [x] Give the inverse for a modulus, and square roots ([`InverseLaws`](coilbig/proofs/InverseLaws.antt))
+- [x] Read and write other bases, such as 16 ([`RadixLaws`](coilbig/proofs/RadixLaws.antt))
+- [ ] Give roots of other degrees, and other bases for `BigInt`
 - [ ] Take the same steps for all numbers of one length, for use with secrets
 
 ## Checks

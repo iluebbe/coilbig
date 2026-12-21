@@ -50,6 +50,16 @@ fn put_option(output: &mut Vec<u8>, number: Option<BigInt>) {
     }
 }
 
+fn put_text(output: &mut Vec<u8>, text: Option<String>) {
+    match text {
+        Some(text) => {
+            output.push(1);
+            put_string(output, text.as_bytes());
+        }
+        None => output.push(0),
+    }
+}
+
 fn natural(number: Option<BigUint>) -> Option<BigInt> {
     match number {
         Some(number) => Some(BigInt::new(false, number)),
@@ -99,13 +109,17 @@ fn powers(output: &mut Vec<u8>, a: &BigInt, b: &BigInt, c: &BigInt, exponent: u3
     put(output, &a.pow(exponent));
     put_option(output, natural(a.magnitude().mod_pow(b.magnitude(), c.magnitude())));
     put_natural(output, a.magnitude().gcd(c.magnitude()));
+    put_natural(output, a.magnitude().sqrt());
+    put_option(output, natural(a.magnitude().mod_inverse(c.magnitude())));
 }
 
-fn texts(output: &mut Vec<u8>, a: &BigInt, text: Vec<u8>) {
+fn texts(output: &mut Vec<u8>, a: &BigInt, text: Vec<u8>, radix: u32) {
     put_string(output, a.to_text().as_bytes());
     let text = String::from_utf8(text).unwrap();
     put_option(output, BigInt::parse(text.as_str()));
     put_option(output, natural(BigUint::parse(text.as_str())));
+    put_text(output, a.magnitude().to_text_radix(radix));
+    put_option(output, natural(BigUint::parse_radix(text.as_str(), radix)));
 }
 
 fn main() {
@@ -125,7 +139,7 @@ fn main() {
             b'a' => arithmetic(&mut output, &a, &integer(&second)),
             b'c' => conversions(&mut output, &a, number as usize),
             b'p' => powers(&mut output, &a, &integer(&second), &integer(&third), number),
-            _ => texts(&mut output, &a, second),
+            _ => texts(&mut output, &a, second, number),
         }
     }
     io::stdout().write_all(&output).unwrap();

@@ -1,6 +1,8 @@
 -- What the contracts say of numbers, and how limbs stand for them.
 
 pub mod Bytes
+pub mod Inverse
 pub mod Limbs
+pub mod Radix
 pub mod Signed
 pub mod Text

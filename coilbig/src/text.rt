@@ -1,10 +1,11 @@
-//! Decimal text of numbers that are limbs.
+//! Text of numbers that are limbs, in base 10 and in other bases.
 
 use crate::limbs::{divide_small, scale, trim};
 
 ghost { from Rattle.coilbig.specs.Limbs use IsTrimmed, value };
 ghost { from Rattle.coilbig.specs.Text use of_digits };
 ghost { use Rattle.core.specs.Numbers.Decimal as decimal };
+ghost { use Rattle.coilbig.specs.Radix as base };
 
 /// The number of these digits, or `None` if one isn't a digit.
 pub(crate) fn read(text: &[u8]) -> Option<Vec<u64>>
@@ -66,6 +67,77 @@ pub(crate) fn write(limbs: &[u64]) -> Vec<u8>
     }
     if digits.is_empty() {
         digits.push(b'0');
+    }
+    digits.reverse();
+    digits
+}
+
+// ---- Other bases
+
+/// What a byte stands for as a digit, in either case, and 36 if it isn't one.
+fn digit_of(byte: u8) -> u64
+    ensures { result ≡ base.value_of byte }
+{
+    if byte < b'0' {
+        36
+    } else if byte <= b'9' {
+        (byte - b'0') as u64
+    } else if byte < b'A' {
+        36
+    } else if byte <= b'Z' {
+        (byte - b'A') as u64 + 10
+    } else if byte < b'a' {
+        36
+    } else if byte <= b'z' {
+        (byte - b'a') as u64 + 10
+    } else {
+        36
+    }
+}
+
+/// The byte for a digit below 36, in lower case.
+fn symbol(digit: u64) -> u8
+    requires { digit < 36 }
+    ensures { result ≡ base.symbol digit }
+{
+    if digit < 10 { b'0' + digit as u8 } else { b'a' + (digit - 10) as u8 }
+}
+
+/// The number of these digits in the base, or `None` if one isn't a digit in it.
+pub(crate) fn read_radix(text: &[u8], radix: u64) -> Option<Vec<u64>>
+    ensures some {
+        (limbs : List ℕ) → result ≡ Some limbs
+          → base.AreDigits radix text.now × (value limbs ≡ base.value_after radix 0 text.now)
+    }
+    ensures none { result ≡ None → ¬ base.AreDigits radix text.now }
+{
+    let mut limbs = Vec::new();
+    for index in 0..text.len() {
+        let digit = digit_of(text[index]);
+        if digit >= radix {
+            return None;
+        }
+        limbs = scale(&limbs, radix, digit);
+    }
+    Some(limbs)
+}
+
+/// The digits of a number in a base from 2 to 36, the highest first.
+pub(crate) fn write_radix(limbs: &[u64], radix: u64) -> Vec<u8>
+    requires low { 2 ≤ radix }
+    requires high { radix ≤ 36 }
+    ensures { result ≡ base.of_natural radix (value limbs.now) }
+{
+    // The digits so far, the lowest first, and the number that is still to write.
+    let (mut left, last) = divide_small(limbs, radix);
+    trim(&mut left);
+    let mut digits = Vec::new();
+    digits.push(symbol(last));
+    while !left.is_empty() {
+        let (quotient, rest) = divide_small(&left, radix);
+        left = quotient;
+        trim(&mut left);
+        digits.push(symbol(rest));
     }
     digits.reverse();
     digits

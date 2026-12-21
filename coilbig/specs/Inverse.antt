@@ -1,0 +1,8 @@
+-- Which number is the inverse of another for a modulus.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌<◌
+from std.Path use ◌≡◌
+
+-- It is below the modulus, and the product leaves what 1 leaves. For the modulus 1 that is 0, and for 0 there is none.
+abbrev pub IsInverse : (number modulus inverse : ℕ) → Type 0
+IsInverse number modulus inverse = (inverse < modulus) × (number * inverse % modulus ≡ 1 % modulus)

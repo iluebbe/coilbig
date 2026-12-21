@@ -6,16 +6,19 @@ from Rattle.coilbig.crate.given use
     limbs-add_product-given, limbs-compare-given, limbs-divide-given, limbs-divide_small-given,
     limbs-multiply-given, limbs-scale-given, limbs-subtract-given, limbs-subtract_product-given,
     limbs-take_out-given, limbs-trim-given, power-impl-BigUint-gcd-given,
-    power-impl-BigUint-mod_pow-given, power-impl-BigUint-pow-given, text-push_digits-given,
-    text-read-given, text-write-given
+    power-impl-BigUint-mod_inverse-given, power-impl-BigUint-mod_pow-given,
+    power-impl-BigUint-pow-given, power-impl-BigUint-sqrt-given, text-push_digits-given,
+    text-read-given, text-read_radix-given, text-write-given, text-write_radix-given
 from Rattle.coilbig.specs.Bytes use little
 from Rattle.coilbig.specs.Limbs use IsTrimmed, value, weight
+use Rattle.coilbig.specs.Radix as base
 from Rattle.coilbig.specs.Text use of_digits
 from Rattle.core.specs.Numbers.Decimal use AreDigits, value_after
+from native.Bool use eqb
 from native.Gcd use gcd
 from native.List use drop, length, take
 from std.Bool use cond
-from std.List use reverse
+from std.List use [], reverse, ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub limbs-trim {𝓁} : limbs-trim-given {𝓁, _}
@@ -142,6 +145,24 @@ text-read = record {
       × (value now.limbs * now.weight + now.chunk ≡ value_after 0 (take now.index now.text.now));
 }
 
+-- What is written, and then what is left to write, is the whole number.
+abbrev pub text-write_radix {𝓁} : text-write_radix-given {𝓁, _}
+text-write_radix = record {
+  loop-left = λ now.
+      IsTrimmed now.left
+      × (base.of_natural now.radix (value now.limbs.now)
+          ≡ cond (eqb (value now.left) 0) [] (base.of_natural now.radix (value now.left))
+            ++ reverse now.digits);
+  loop-left-measure = λ now. value now.left;
+}
+
+abbrev pub text-read_radix {𝓁} : text-read_radix-given {𝓁, _}
+text-read_radix = record {
+  loop-index = λ now.
+      base.AreDigits now.radix (take now.index now.text.now)
+      × (value now.limbs ≡ base.value_after now.radix 0 (take now.index now.text.now));
+}
+
 -- ---- Bytes
 
 abbrev pub bytes-push_bytes {𝓁} : bytes-push_bytes-given {𝓁, _}
@@ -189,6 +210,32 @@ power-impl-BigUint-mod_pow = record {
       × (now.product * now.square ^ now.left % now.modulus.now
           ≡ now.self.now ^ now.exponent.now % now.modulus.now);
   loop-left-measure = λ now. now.left;
+}
+
+-- The step is a power of two. First it grows until its square is more than the number.
+abbrev pub power-impl-BigUint-sqrt {𝓁} : power-impl-BigUint-sqrt-given {𝓁, _}
+power-impl-BigUint-sqrt = record {
+  loop-self = λ now. (k : ℕ) × (now.step ≡ 2 ^ k);
+  loop-self-measure = λ now. now.self + 1 - now.step;
+  loop-step = λ now.
+      ((k : ℕ) × (now.step ≡ 2 ^ k))
+      × (now.root * now.root ≤ now.self.now)
+      × (now.self.now < (now.root + now.step) * (now.root + now.step));
+  loop-step-measure = λ now. now.step;
+}
+
+-- Each rest is `self` times its factor, up to multiples of the modulus.
+abbrev pub power-impl-BigUint-mod_inverse {𝓁} : power-impl-BigUint-mod_inverse-given {𝓁, _}
+power-impl-BigUint-mod_inverse = record {
+  loop-a = λ now.
+      let m = now.modulus.now in
+      (0 < m)
+      × (now.factor_a < m)
+      × (now.factor_b < m)
+      × (now.self.now * now.factor_a % m ≡ now.a % m)
+      × (now.self.now * now.factor_b % m ≡ now.b % m)
+      × (gcd now.a now.b ≡ gcd m (now.self.now % m));
+  loop-a-measure = λ now. now.b;
 }
 
 abbrev pub power-impl-BigUint-gcd {𝓁} : power-impl-BigUint-gcd-given {𝓁, _}

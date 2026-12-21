@@ -65,13 +65,39 @@ def conversions(a, _, __, places):
 
 def powers(a, b, c, exponent):
     rest = pow(abs(a), abs(b), abs(c)) if c else None
-    return integer(a**exponent) + option(rest) + integer(math.gcd(a, c))
+    inverse = pow(abs(a), -1, abs(c)) if c and math.gcd(a, c) == 1 else None
+    return integer(a**exponent) + option(rest) + integer(math.gcd(a, c)) + integer(math.isqrt(abs(a))) + option(inverse)
 
 
-def texts(a, text, _, __):
+DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def written(size, radix):
+    """The digits that Rust's own integers write with `{:x}` and the like, in any base from 2 to 36."""
+    if not 2 <= radix <= 36:
+        return None
+    digits = DIGITS[size % radix]
+    while size >= radix:
+        size //= radix
+        digits = DIGITS[size % radix] + digits
+    return digits
+
+
+def read(text, radix):
+    """What `u64::from_str_radix` reads, for numbers of any size. Python's `int` also takes `_`, spaces and `-`."""
+    digits = text[1:] if text.startswith("+") else text
+    if not 2 <= radix <= 36 or not digits or any(DIGITS.find(digit.lower()) not in range(radix) for digit in digits):
+        return None
+    return int(digits, radix)
+
+
+def texts(a, text, _, radix):
     signed = re.fullmatch(r"[+-]?[0-9]+", text, re.ASCII)
     plain = re.fullmatch(r"\+?[0-9]+", text, re.ASCII)
-    return string(str(a).encode()) + option(int(text) if signed else None) + option(int(text) if plain else None)
+    answers = [string(str(a).encode()), option(int(text) if signed else None), option(int(text) if plain else None)]
+    digits = written(abs(a), radix)
+    answers += [b"\0" if digits is None else b"\1" + string(digits.encode()), option(read(text, radix))]
+    return b"".join(answers)
 
 
 ANSWERS = {"a": arithmetic, "c": conversions, "p": powers, "t": texts}
@@ -89,8 +115,22 @@ def fixed_cases():
             yield "c", a, 0, 0, places
     for a, b, c in itertools.product(range(4), range(4), range(4)):
         yield "p", a, b, c, b
+    for a, c in itertools.product(range(-13, 14), range(14)):
+        yield "p", a, 0, c, 0
+    # Common divisors of 64 bits and more, and squares at the edges of limbs.
+    for a, c in ((2**64 + 1, 2**64 + 1), (2**70 * 2, 2**70 * 3), (3 * 2**64, 2**64), (2**127 - 1, 2**64)):
+        yield "p", a, 0, c, 0
+    for root in (2**32 - 1, 2**32, 2**64 - 1, 2**64, 2**96 + 7, 3**100):
+        for more in (-1, 0, 1, 2 * root, 2 * root + 1):
+            yield "p", root * root + more, 0, 0, 0
     for text in ("", "0", "-0", "+0", "00", "-", "+", "--1", "+-1", "-+1", "1-", " 1", "1 ", "/", ":", "1:", "\u0661", "-007"):
         yield "t", 0, text, 0, 0
+    for radix in (0, 1, 2, 3, 8, 10, 16, 35, 36, 37, 2**32 - 1):
+        for a in (0, 1, 35, 36, 2**64 - 1, 2**64, -(2**100)):
+            for text in ("", "+", "0", "+0", "00", "10", "z", "Z", "zz", "+Zz", "++1", "-1", "0x1", "1_0", "g", "G", "/", ":", "@", "[", "`", "{", " 1"):
+                yield "t", a, text, 0, radix
+    for radix in range(2, 37):
+        yield "t", 2**200 - 1, written(2**200 - 1, radix).upper(), 0, radix
     for digits in range(1, 60):
         for text in ("9" * digits, "-1" + "0" * digits):
             yield "t", int(text), text, 0, 0
@@ -125,7 +165,14 @@ def random_cases(source, count):
             if source.randrange(3) == 0:
                 at = source.randrange(len(text) + 1)
                 text = text[:at] + source.choice("+-/:a 0\u0664") + text[at + source.randrange(2):]
-            yield letter, random_number(source, 6), text, 0, 0
+            radix = source.choice((10, 10, *range(38)))
+            if source.randrange(2) and 2 <= radix <= 36:
+                text = written(random_size(source, 6), radix)
+                text = "".join(digit.upper() if source.randrange(4) == 0 else digit for digit in text)
+                if source.randrange(3) == 0:
+                    at = source.randrange(len(text) + 1)
+                    text = text[:at] + source.choice("+-/:@[`{ 0aAzZ_") + text[at + source.randrange(2):]
+            yield letter, random_number(source, 6), text, 0, radix
 
 
 def encoded(letter, a, second, c, number):

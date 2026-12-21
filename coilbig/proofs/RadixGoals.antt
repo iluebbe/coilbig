@@ -1,0 +1,178 @@
+-- The goals of other bases that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod RadixGoals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.crate.needs use
+    natural-impl-BigUint-to_text_radix-returns-clause-some-goal,
+    text-read_radix-loop-index-preserved-goal, text-read_radix-returns-clause-some-goal,
+    text-read_radix-returns-then-digit-radix-clause-none-goal, text-write_radix-loop-left-init-goal,
+    text-write_radix-loop-left-preserved-goal, text-write_radix-loop-left-smaller-goal,
+    text-write_radix-returns-goal
+from Rattle.coilbig.crate.proofs.Digits use take-push
+from Rattle.coilbig.crate.proofs.RadixLaws use
+    are-push, digit-at, split, value-small, value_after-push, write-next, written-reads
+from Rattle.coilbig.crate.proofs.StepLaws use at-least
+from Rattle.coilbig.specs.Limbs use value
+from Rattle.coilbig.specs.Radix use AreDigits, of_natural, symbol, value_after, value_of
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from RattleLanguage.Target use address_space
+from native.Bool use eqb
+from native.List use length, take, take_of_length-le
+from native.Nat use mul-le-mul_left
+from std.Bool use cond
+from std.List use List, [], reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+counts-on : (counter end size : ℕ)
+    → counter < end
+    → end < size
+    → size ≡ 2 ^ 64
+    → (counter + 1) % size ≡ suc counter
+counts-on counter end size less fits is =
+    subst (λ it. (counter + 1) % it ≡ suc counter) (sym is) (omega only (less, fits, is))
+
+nothing-in : (list : List ℕ) → length list ≡ 0 → list ≡ []
+nothing-in [] none = refl
+nothing-in (first ∷ list) none = absurd (omega only none)
+
+-- ---- Reading
+
+pub text-read_radix-loop-index-preserved : text-read_radix-loop-index-preserved-goal {𝓁}
+text-read_radix-loop-index-preserved known =
+    let text = known.args.text.now in
+    let radix = known.args.radix in
+    let i = known.loop-index.index in
+    let byte = known.element-text.value in
+    let digit = known.digit_of-digit.result in
+    let digit-is : digit ≡ value_of byte = known.digit_of-digit.ensures.value in
+    let taken = take-push text i byte known.element-text.is in
+    let are = known.loop-index.invariant.0 in
+    let now = known.loop-index.invariant.1 in
+    subst
+      (λ n.
+        AreDigits radix (take n text)
+        × (value known.scale-limbs.result ≡ value_after radix 0 (take n text)))
+      (sym (
+        counts-on i known.len.result (address_space known.target) known.loop-index-test.is
+          known.len.range known.wide_words.address_space))
+      (subst (AreDigits radix) (sym taken) (
+          are-push radix (take i text) byte are
+            (subst (λ it. it < radix) digit-is known.if-digit-radix.is)),
+        known.scale-limbs.ensures.value
+          ∙ ap (λ it. value it * radix + digit) known.deref.ensures.value
+          ∙ ap (λ it. it * radix + digit) now
+          ∙ ap (λ it. value_after radix 0 (take i text) * radix + it) digit-is
+          ∙ sym (value_after-push radix 0 (take i text) byte)
+          ∙ ap (value_after radix 0) (sym taken))
+
+pub text-read_radix-returns-clause-some : text-read_radix-returns-clause-some-goal {𝓁}
+text-read_radix-returns-clause-some known limbs is =
+    let text = known.args.text.now in
+    let over : take known.loop-index.index text ≡ text =
+      take_of_length-le text (omega only (known.loop-index-test.is, known.len.ensures.value)) in
+    let limbs-are : limbs ≡ known.loop-index.limbs = grind only is in
+    (subst (AreDigits known.args.radix) over known.loop-index.invariant.0,
+      ap value limbs-are ∙ known.loop-index.invariant.1 ∙ ap (value_after known.args.radix 0) over)
+
+pub text-read_radix-returns-then-digit-radix-clause-none :
+    text-read_radix-returns-then-digit-radix-clause-none-goal {𝓁}
+text-read_radix-returns-then-digit-radix-clause-none known none are =
+    let small =
+      digit-at known.args.radix known.args.text.now known.loop-index.index known.element-text.value
+        are known.element-text.is in
+    omega only (small, known.digit_of-digit.ensures.value, known.if-digit-radix.is)
+
+-- ---- Writing
+
+pub text-write_radix-loop-left-init : text-write_radix-loop-left-init-goal {𝓁}
+text-write_radix-loop-left-init known =
+    let radix = known.args.radix in
+    let n = value known.args.limbs.now in
+    let q = value known.borrow-trim.new in
+    let r = known.divide_small-left.result.1 in
+    let parts : n ≡ q * radix + r =
+      known.divide_small-left.ensures.value
+      ∙ ap (λ it. it * radix + r) (sym known.trim.ensures.value) in
+    let digits-are : known.borrow-push.new ≡ [ symbol r ] =
+      known.push.ensures.value
+      ∙ ap (λ it. it ++ [ known.symbol.result ]) known.new-digits.ensures.value
+      ∙ ap (λ it. [ it ]) known.symbol.ensures.value in
+    (known.trim.ensures.trimmed,
+      split radix n q r known.requires.low parts known.divide_small-left.ensures.rest
+        ∙ ap (λ it. cond (eqb q 0) [] (of_natural radix q) ++ reverse it) (sym digits-are))
+
+pub text-write_radix-loop-left-preserved : text-write_radix-loop-left-preserved-goal {𝓁}
+text-write_radix-loop-left-preserved known =
+    let radix = known.args.radix in
+    let left = known.loop-left.left in
+    let digits = known.loop-left.digits in
+    let m = value left in
+    let q = value known.borrow-trim-2.new in
+    let r = known.divide_small-quotient.result.1 in
+    let some : 1 ≤ length left = grind (known.is_empty.ensures.value, known.loop-left-test.is) in
+    let positive : 1 ≤ m = at-least left 0 known.loop-left.invariant.0 (omega only some) in
+    let parts : m ≡ q * radix + r =
+      ap value (sym known.deref.ensures.value)
+      ∙ known.divide_small-quotient.ensures.value
+      ∙ ap (λ it. it * radix + r) (sym known.trim-2.ensures.value) in
+    let pushed : known.borrow-push-2.new ≡ digits ++ [ symbol r ] =
+      known.push-2.ensures.value ∙ ap (λ it. digits ++ [ it ]) known.symbol-2.ensures.value in
+    (known.trim-2.ensures.trimmed,
+      known.loop-left.invariant.1
+        ∙ write-next radix m q r digits known.requires.low parts
+            known.divide_small-quotient.ensures.rest (omega only positive)
+        ∙ ap (λ it. cond (eqb q 0) [] (of_natural radix q) ++ reverse it) (sym pushed))
+
+pub text-write_radix-loop-left-smaller : text-write_radix-loop-left-smaller-goal {𝓁}
+text-write_radix-loop-left-smaller known =
+    let left = known.loop-left.left in
+    let quotient = value known.divide_small-quotient.result.0 in
+    let some : 1 ≤ length left = grind (known.is_empty.ensures.value, known.loop-left-test.is) in
+    omega only (at-least left 0 known.loop-left.invariant.0 (omega only some),
+      known.divide_small-quotient.ensures.value, ap value known.deref.ensures.value,
+      known.trim-2.ensures.value, mul-le-mul_left quotient known.requires.low)
+
+pub text-write_radix-returns : text-write_radix-returns-goal {𝓁}
+text-write_radix-returns known =
+    let left = known.loop-left.left in
+    let digits = known.loop-left.digits in
+    let none : left ≡ [] =
+      nothing-in left (grind (known.loop-left-test.is, known.is_empty.ensures.value)) in
+    let back : known.borrow-deref_mut.new ≡ reverse digits =
+      sym known.deref_mut.ensures.after
+      ∙ known.reverse.ensures.value
+      ∙ ap reverse known.deref_mut.ensures.before in
+    back
+    ∙ sym (
+        known.loop-left.invariant.1
+        ∙ ap
+            (λ it.
+              cond (eqb (value it) 0) [] (of_natural known.args.radix (value it)) ++ reverse digits)
+            none)
+
+-- ---- Text
+
+radix-fine : (radix n : ℕ) → 2 ≤ radix → radix ≤ 36 → IsUtf8 (of_natural radix n)
+radix-fine radix n two high =
+    let are = (written-reads radix n two high).1 in
+    utf8_of_ascii (of_natural radix n) λ i byte inside is.
+      omega only
+        (value-small byte (omega only (digit-at radix (of_natural radix n) i byte are is, high)))
+
+pub natural-impl-BigUint-to_text_radix-returns-clause-some :
+    natural-impl-BigUint-to_text_radix-returns-clause-some-goal {𝓁}
+natural-impl-BigUint-to_text_radix-returns-clause-some known allowed =
+    let number = known.args.self.now in
+    let radix = known.args.radix in
+    let written : known.write_radix.result ≡ of_natural radix number =
+      grind only
+        (known.write_radix.ensures.value, known.deref.ensures.value, known.fields_of-self.is) in
+    let fine : IsUtf8 known.write_radix.result =
+      subst IsUtf8 (sym written) (radix-fine radix number allowed.0 allowed.1) in
+    elim known.match-from_utf8.branch [
+      | inl way ↦ grind only (way.value-2-is, way.in-Ok.is, known.from_utf8.ensures.value, written)
+      | inr way ↦ absurd (grind only (way.in-Err.is, known.from_utf8.ensures.value, fine))
+    ]

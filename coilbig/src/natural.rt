@@ -8,6 +8,7 @@ use crate::{bytes, limbs, text};
 
 ghost { from Rattle.coilbig.specs.Limbs use IsTrimmed, value };
 ghost { from Rattle.coilbig.specs.Bytes use IsShort, little };
+ghost { use Rattle.coilbig.specs.Radix as base };
 ghost { use Rattle.core.specs.Numbers.Decimal as decimal };
 ghost { from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp };
 ghost { from std.List use reverse };
@@ -187,6 +188,47 @@ impl BigUint {
         match String::from_utf8(text::write(&self.limbs)) {
             Ok(text) => text,
             Err(_) => String::new(),
+        }
+    }
+
+    /// The number that the text stands for in a base from 2 to 36, with digits of either case and maybe a `+`
+    /// first. `None` if there is no such number, or for another base.
+    pub fn parse_radix(text: &str, radix: u32) -> Option<BigUint>
+        ensures {
+            (number : ℕ) → result ≡ Some number
+              ↔ ((2 ≤ radix) × (radix ≤ 36) × base.ReadsAs radix text.now number)
+        }
+    {
+        if radix < 2 || radix > 36 {
+            return None;
+        }
+        match text.as_bytes() {
+            [b'+', digits @ ..] => BigUint::of_radix_digits(digits, radix as u64),
+            digits => BigUint::of_radix_digits(digits, radix as u64),
+        }
+    }
+
+    fn of_radix_digits(digits: &[u8], radix: u64) -> Option<BigUint>
+        ensures { (number : ℕ) → result ≡ Some number ↔ base.IsNumeral radix digits.now number }
+    {
+        if digits.is_empty() {
+            return None;
+        }
+        Some(BigUint::of_limbs(text::read_radix(digits, radix)?))
+    }
+
+    /// The digits in a base from 2 to 36, the highest first, in lower case and with no leading zeros.
+    /// `None` for another base. The base 10 gives what `to_text` does.
+    pub fn to_text_radix(&self, radix: u32) -> Option<String>
+        ensures some { (2 ≤ radix) × (radix ≤ 36) → result ≡ Some (base.of_natural radix self.now) }
+        ensures none { (radix < 2) ⊎ (36 < radix) → result ≡ None }
+    {
+        if radix < 2 || radix > 36 {
+            return None;
+        }
+        match String::from_utf8(text::write_radix(&self.limbs, radix as u64)) {
+            Ok(text) => Some(text),
+            Err(_) => None,
         }
     }
 

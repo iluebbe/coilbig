@@ -1,8 +1,9 @@
-//! Powers, and the greatest common divisor.
+//! Powers, square roots, the greatest common divisor, and inverses for a modulus.
 
 use crate::natural::BigUint;
 
 ghost { from native.Gcd use gcd };
+ghost { from Rattle.coilbig.specs.Inverse use IsInverse };
 
 impl BigUint {
     /// The number to this power.
@@ -48,6 +49,52 @@ impl BigUint {
         Some(product)
     }
 
+    /// The greatest number whose square is at most this one.
+    pub fn sqrt(&self) -> BigUint
+        ensures { (result * result ≤ self.now) × (self.now < (result + 1) * (result + 1)) }
+    {
+        // A power of two whose square is more than the number.
+        let mut step = BigUint::from_u64(1);
+        while self.checked_sub(&step.times(&step)).is_some() {
+            step = step.shifted_up(1);
+        }
+        // The root is below `root + step`, and each step halves that gap.
+        let mut root = BigUint::zero();
+        while !is_one(&step) {
+            let (half, _) = step.halved();
+            let tried = root.plus(&half);
+            match self.checked_sub(&tried.times(&tried)) {
+                Some(_) => root = tried,
+                None => {}
+            }
+            step = half;
+        }
+        root
+    }
+
+    /// The number below the modulus whose product with this one leaves 1 when divided by it, and `None` if there
+    /// is none. There is one exactly if the two have no common divisor but 1.
+    ///
+    /// How long this takes depends on the numbers, so don't use it with secrets.
+    pub fn mod_inverse(&self, modulus: &BigUint) -> Option<BigUint>
+        ensures { (inverse : ℕ) → result ≡ Some inverse ↔ IsInverse self.now modulus.now inverse }
+    {
+        let (_, rest) = self.div_rem(modulus)?;
+        // Euclid's algorithm, where each rest is `self` times its factor, up to multiples of the modulus.
+        let mut a = modulus.clone();
+        let mut b = rest;
+        let mut factor_a = BigUint::zero();
+        let mut factor_b = rest_of(&BigUint::from_u64(1), modulus);
+        while let Some((quotient, next)) = a.div_rem(&b) {
+            let factor_next = minus(&factor_a, &rest_of(&quotient.times(&factor_b), modulus), modulus);
+            a = b;
+            b = next;
+            factor_a = factor_b;
+            factor_b = factor_next;
+        }
+        if is_one(&a) { Some(factor_a) } else { None }
+    }
+
     /// The greatest number that divides both. It is 0 if both are.
     pub fn gcd(&self, other: &BigUint) -> BigUint
         ensures { result ≡ gcd self.now other.now }
@@ -59,5 +106,40 @@ impl BigUint {
             b = rest;
         }
         a
+    }
+}
+
+/// Whether the number is 1.
+fn is_one(number: &BigUint) -> bool
+    ensures { result ≡ eqb number.now 1 }
+{
+    match number.to_u64() {
+        Some(small) => small == 1,
+        None => false,
+    }
+}
+
+/// What is left of a number after dividing it by the modulus.
+fn rest_of(number: &BigUint, modulus: &BigUint) -> BigUint
+    requires { 0 < modulus.now }
+    ensures { result ≡ number.now % modulus.now }
+{
+    match number.div_rem(modulus) {
+        Some((_, rest)) => rest,
+        None => BigUint::zero(),
+    }
+}
+
+/// `a - b`, plus the modulus if that is below 0. Both are below the modulus.
+fn minus(a: &BigUint, b: &BigUint, modulus: &BigUint) -> BigUint
+    requires { (a.now < modulus.now) × (b.now < modulus.now) }
+    ensures { (result < modulus.now) × ((result + b.now) % modulus.now ≡ a.now) }
+{
+    match a.checked_sub(b) {
+        Some(rest) => rest,
+        None => match a.plus(modulus).checked_sub(b) {
+            Some(rest) => rest,
+            None => BigUint::zero(),
+        },
     }
 }

@@ -1,0 +1,50 @@
+-- Natural numbers as text in a base from 2 to 36.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- Writing
+
+-- The byte for a digit: `0` to `9`, then `a` to `z`.
+abbrev pub symbol : ℕ → ℕ
+symbol n = cond (ltb n 10) (48 + n) (87 + n)
+
+abbrev pub digits_within : (radix fuel n : ℕ) → List ℕ
+digits_within radix zero n = [ symbol n ]
+digits_within radix (suc fuel) n =
+    cond (ltb n radix) [] (digits_within radix fuel (n / radix)) ++ [ symbol (n % radix) ]
+
+-- The digits of a number, the highest first, in lower case and with no leading zeros. 0 is `0`.
+abbrev pub of_natural : (radix n : ℕ) → List ℕ
+of_natural radix n = digits_within radix n n
+
+-- ---- Reading
+
+-- What a byte stands for as a digit, in either case, and 36 if it isn't one.
+abbrev pub value_of : ℕ → ℕ
+value_of byte = cond (ltb byte 48) 36 (
+    cond (ltb byte 58) (byte - 48) (
+      cond (ltb byte 65) 36 (
+        cond (ltb byte 91) (byte - 55)
+          (cond (ltb byte 97) 36 (cond (ltb byte 123) (byte - 87) 36)))))
+
+abbrev pub AreDigits : (radix : ℕ) → List ℕ → Type 0
+AreDigits radix [] = Unit {0}
+AreDigits radix (byte ∷ rest) = (value_of byte < radix) × AreDigits radix rest
+
+abbrev pub value_after : (radix earlier : ℕ) → List ℕ → ℕ
+value_after radix earlier [] = earlier
+value_after radix earlier (byte ∷ rest) = value_after radix (earlier * radix + value_of byte) rest
+
+-- At least one digit. Zeros may lead.
+abbrev pub IsNumeral : (radix : ℕ) → List ℕ → ℕ → Type 0
+IsNumeral radix text n = text ≢ [] × AreDigits radix text × (value_after radix 0 text ≡ n)
+
+-- A `+` may go first, as for `u64::from_str_radix`.
+abbrev pub ReadsAs : (radix : ℕ) → List ℕ → ℕ → Type 0
+ReadsAs radix text n =
+    IsNumeral radix text n ⊎ ((rest : List ℕ) × (text ≡ 43 ∷ rest) × IsNumeral radix rest n)

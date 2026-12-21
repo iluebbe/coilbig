@@ -1,0 +1,136 @@
+-- The goals of square roots and inverses that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod RootGoals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilbig.crate.needs use
+    power-impl-BigUint-mod_inverse-loop-a-init-goal,
+    power-impl-BigUint-mod_inverse-loop-a-preserved-goal,
+    power-impl-BigUint-mod_inverse-returns-goal, power-impl-BigUint-sqrt-loop-self-preserved-goal,
+    power-impl-BigUint-sqrt-loop-step-preserved-goal
+from Rattle.coilbig.crate.proofs.InverseLaws use factor-next, halve, inverse-coprime, inverse-same
+from Rattle.coilbig.crate.proofs.PowerLaws use gcd-end, gcd-next, rest-is
+from Rattle.coilbig.specs.Inverse use IsInverse
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from native.Gcd use gcd
+from native.Nat use mod-lt, mod-mod, mod_self, mul-mod-mod, pow-suc, zero-mod
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub power-impl-BigUint-sqrt-loop-self-preserved :
+    power-impl-BigUint-sqrt-loop-self-preserved-goal {𝓁}
+power-impl-BigUint-sqrt-loop-self-preserved known =
+    let k = known.loop-self.invariant.0 in
+    let two : 2 ^ 1 ≡ 2 = refl in
+    let doubled : known.shifted_up-step.result ≡ known.loop-self.step * 2 =
+      known.shifted_up-step.ensures.value ∙ ap (λ it. known.loop-self.step * it) two in
+    (suc k, omega only (doubled, known.loop-self.invariant.1, pow-suc 2 k))
+
+pub power-impl-BigUint-sqrt-loop-step-preserved :
+    power-impl-BigUint-sqrt-loop-step-preserved-goal {𝓁}
+power-impl-BigUint-sqrt-loop-step-preserved known =
+    let n = known.args.self.now in
+    let step = known.loop-step.step in
+    let root = known.loop-step.root in
+    let half = known.halved-half.result.0 in
+    let tried = known.plus-tried.result in
+    let invariant = known.loop-step.invariant in
+    let not-one : step ≢ 1 =
+      (eqb-eq-false_iff step 1).0 (sym known.is_one.ensures.value ∙ known.loop-step-test.is) in
+    let halves =
+      halve step half known.halved-half.result.1 invariant.0.0 invariant.0.1 not-one
+        known.halved-half.ensures.value in
+    let tried-is : tried ≡ root + half = known.plus-tried.ensures.value in
+    let square : known.times-2.result ≡ tried * tried = known.times-2.ensures.value in
+    let gap : root + step ≡ tried + half = omega only (tried-is, halves.2) in
+    elim known.match-checked_sub.branch [
+      | inl way ↦
+          let rest = way.in-Some.field-0 in
+          let below : rest + known.times-2.result ≡ n =
+            known.checked_sub-2.ensures.some rest way.in-Some.is in
+          let new-root = sym way.root-is in
+          ((halves.0, halves.1), subst (λ it. it * it ≤ n) new-root (omega only (below, square)),
+            subst (λ it. n < (it + half) * (it + half)) new-root
+              (subst (λ it. n < it * it) gap invariant.2))
+      | inr way ↦
+          let above : n < known.times-2.result = known.checked_sub-2.ensures.none way.in-None.is in
+          let new-root = sym way.root-is in
+          ((halves.0, halves.1), subst (λ it. it * it ≤ n) new-root invariant.1,
+            subst (λ it. n < (it + half) * (it + half)) new-root
+              (subst (λ it. n < it * it) tried-is (subst (λ it. n < it) square above)))
+    ]
+
+pub power-impl-BigUint-mod_inverse-loop-a-init : power-impl-BigUint-mod_inverse-loop-a-init-goal {𝓁}
+power-impl-BigUint-mod_inverse-loop-a-init known =
+    let s = known.args.self.now in
+    let m = known.args.modulus.now in
+    let first = known.in_ok-rest.field-0 in
+    let parts = known.div_rem-rest.ensures.some first.0 first.1 known.in_ok-rest.is in
+    let positive : 0 < m = omega only parts.1 in
+    let b-is : first.1 ≡ s % m = rest-is s first.0 m first.1 parts.0 parts.1 in
+    let a-is : known.clone-a.result ≡ m = known.clone-a.ensures.value in
+    let fa-is : known.zero-factor_a.result ≡ 0 = known.zero-factor_a.ensures.value in
+    let fb-is : known.rest_of-factor_b.result ≡ 1 % m =
+      known.rest_of-factor_b.ensures.value ∙ ap (λ it. it % m) known.from_u64.ensures.value in
+    let nothing : s * 0 ≡ 0 = omega in
+    let once : s * 1 ≡ s = omega in
+    (positive, omega only (fa-is, positive), subst (λ it. it < m) (sym fb-is) (mod-lt 1 positive),
+      ap (λ it. s * it % m) fa-is
+        ∙ ap (λ it. it % m) nothing
+        ∙ zero-mod m
+        ∙ sym (mod_self m)
+        ∙ ap (λ it. it % m) (sym a-is),
+      ap (λ it. s * it % m) fb-is
+        ∙ mul-mod-mod s 1 m
+        ∙ ap (λ it. it % m) once
+        ∙ sym (mod-mod s m)
+        ∙ ap (λ it. it % m) (sym b-is),
+      ap (λ it. gcd it first.1) a-is ∙ ap (λ it. gcd m it) b-is)
+
+pub power-impl-BigUint-mod_inverse-loop-a-preserved :
+    power-impl-BigUint-mod_inverse-loop-a-preserved-goal {𝓁}
+power-impl-BigUint-mod_inverse-loop-a-preserved known =
+    let s = known.args.self.now in
+    let m = known.args.modulus.now in
+    let invariant = known.loop-a.invariant in
+    let it = known.in-Some.field-0 in
+    let parts = known.div_rem.ensures.some it.0 it.1 known.in-Some.is in
+    let next = known.minus-factor_next.ensures.value in
+    let p-is : known.rest_of.result ≡ it.0 * known.loop-a.factor_b % m =
+      known.rest_of.ensures.value ∙ ap (λ x. x % m) known.times.ensures.value in
+    (invariant.0, invariant.2, next.0, invariant.4,
+      factor-next s m known.loop-a.a known.loop-a.b it.0 it.1 known.loop-a.factor_a
+        known.loop-a.factor_b known.rest_of.result known.minus-factor_next.result invariant.0
+        parts.0 invariant.3 invariant.4 p-is next.1,
+      gcd-next known.loop-a.a known.loop-a.b it.1
+          (rest-is known.loop-a.a it.0 known.loop-a.b it.1 parts.0 parts.1)
+        ∙ invariant.5)
+
+pub power-impl-BigUint-mod_inverse-returns : power-impl-BigUint-mod_inverse-returns-goal {𝓁}
+power-impl-BigUint-mod_inverse-returns known inverse =
+    let s = known.args.self.now in
+    let m = known.args.modulus.now in
+    let invariant = known.loop-a.invariant in
+    let a = known.loop-a.a in
+    let fa = known.loop-a.factor_a in
+    let b-zero : known.loop-a.b ≡ 0 = known.div_rem.ensures.none known.in-None.is in
+    let a-gcd : a ≡ gcd m (s % m) =
+      sym (gcd-end a) ∙ ap (λ it. gcd a it) (sym b-zero) ∙ invariant.5 in
+    elim known.if-is_one.branch [
+      | inl way ↦
+          let one : a ≡ 1 =
+            (eqb-eq-true_iff a 1).0 (sym known.is_one.ensures.value ∙ way.if-is_one.is) in
+          let fa-inverse : IsInverse s m fa = (invariant.1, invariant.3 ∙ ap (λ it. it % m) one) in
+          (λ is.
+              let same : fa ≡ inverse = grind only (is, way.value-is) in
+              subst (λ it. IsInverse s m it) same fa-inverse,
+            λ given.
+              way.value-is
+              ∙ ap some (inverse-same s m fa inverse invariant.1 given.0 fa-inverse.1 given.1))
+      | inr way ↦
+          let not-one : a ≢ 1 =
+            (eqb-eq-false_iff a 1).0 (sym known.is_one.ensures.value ∙ way.if-is_one.is) in
+          (λ is. absurd (grind only (is, way.value-is)),
+            λ given. absurd (not-one (a-gcd ∙ inverse-coprime s m inverse given.1)))
+    ]
